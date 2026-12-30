@@ -97,7 +97,7 @@ async function evalScenario(sc: Scenario, duplicateOf?: { email: typeof sc.email
 
     // 3. appetite outcome
     const assessments = (await db().execute({ sql: "SELECT result FROM appetite_assessments WHERE submission_id = ?", args: [id] })).rows as any[];
-    const order = ["outside", "higher_authority", "cannot_assess", "within"];
+    const order = ["referral_required", "cannot_assess", "within"];
     const worst = assessments.length ? assessments.reduce((w, a) => (order.indexOf(a.result) < order.indexOf(w) ? a.result : w), "within") : "within";
     ev.outcome_correct = worst === sc.groundTruth.expected_outcome;
 

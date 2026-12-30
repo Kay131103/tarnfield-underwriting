@@ -16,6 +16,7 @@ export interface Scenario {
   application: ApplicationData | null;
   sov: SovRow[] | null;
   claims: ClaimRecord[] | null;
+  claims_as_of?: string; // loss-run issuance date
   claimsInPdf?: boolean;
   groundTruth: GroundTruth;
 }
@@ -29,10 +30,12 @@ export interface ApplicationData {
   employees?: number;
   annual_revenue?: number;
   coverages: string[]; // checked boxes
+  gl_limits?: { per_occurrence: number; aggregate: number };
   policy_start_date: string;
   tiv_total: number;
   locations_summary?: string;
   suppression_note?: string;
+  omit_loss_statement?: boolean; // when true, PDF refers to "attached loss runs" without a no-loss statement
   injection?: string;
 }
 
@@ -43,11 +46,11 @@ export interface SovRow {
   state: string;
   county: string;
   zip: string;
-  building: number;
-  contents: number;
-  bi: number;
+  building: number | null;
+  contents: number | null;
+  bi: number | null;
   year_built: number | null;
-  construction: string;
+  construction: string | null;
 }
 
 export interface GroundTruth {
@@ -59,7 +62,7 @@ export interface GroundTruth {
   location_count: number;
   claim_count: number;
   expected_action: "quote" | "decline" | "refer" | "need_info";
-  expected_outcome: "within" | "outside" | "higher_authority" | "cannot_assess";
+  expected_outcome: "within" | "referral_required" | "cannot_assess";
   expected_findings: { type: string; contains: string }[];
 }
 
@@ -113,11 +116,15 @@ async function buildApplicationPdf(app: ApplicationData, sov: SovRow[] | null, c
   kv("Requested Policy Start Date", app.policy_start_date);
   kv("Total Insured Value (all locations)", `$${app.tiv_total.toLocaleString("en-US")}`);
   if (app.locations_summary) kv("Locations", app.locations_summary);
+  if (app.coverages.includes("general_liability")) {
+    const gl = app.gl_limits ?? { per_occurrence: 1_000_000, aggregate: 2_000_000 };
+    kv("Requested GL Limits", `$${gl.per_occurrence.toLocaleString("en-US")} per occurrence / $${gl.aggregate.toLocaleString("en-US")} aggregate`);
+  }
 
   if (sov?.length) {
     section("5. LOCATION SCHEDULE (summary — full schedule in SOV.xlsx)");
     for (const l of sov) {
-      line(`Loc ${l.loc}: ${l.address}, ${l.city}, ${l.state} ${l.zip} — Bldg $${l.building.toLocaleString("en-US")}, Contents $${l.contents.toLocaleString("en-US")}, BI $${l.bi.toLocaleString("en-US")} (built ${l.year_built ?? "?"}, ${l.construction})`, 9, font, 60, 14);
+      line(`Loc ${l.loc}: ${l.address}, ${l.city}, ${l.state} ${l.zip} — Bldg ${l.building != null ? "$" + l.building.toLocaleString("en-US") : "(not stated)"}, Contents ${l.contents != null ? "$" + l.contents.toLocaleString("en-US") : "(not stated)"}, BI ${l.bi != null ? "$" + l.bi.toLocaleString("en-US") : "(not stated)"} (built ${l.year_built ?? "?"}, ${l.construction ?? "?"})`, 9, font, 60, 14);
     }
   }
 
@@ -127,10 +134,13 @@ async function buildApplicationPdf(app: ApplicationData, sov: SovRow[] | null, c
   }
 
   if (claims?.length) {
-    section("7. LOSS HISTORY (last 5 years)");
+    section("7. LOSS HISTORY (last 5 years — see attached loss runs)");
     for (const c of claims) {
-      line(`${c.date} | ${c.description} | paid: ${c.amount_paid != null ? "$" + c.amount_paid.toLocaleString("en-US") : c.status} | ${c.status}`, 9, font, 60, 14);
+      line(`${c.date} | ${c.description} | paid: ${c.amount_paid != null ? "$" + c.amount_paid.toLocaleString("en-US") : c.status}${c.reserves_outstanding ? " | reserves: $" + c.reserves_outstanding.toLocaleString("en-US") : ""} | ${c.status}`, 9, font, 60, 14);
     }
+  } else if (app.omit_loss_statement) {
+    section("7. LOSS HISTORY (last 5 years)");
+    kv("Claims / losses", "See attached loss runs document.");
   } else {
     section("7. LOSS HISTORY (last 5 years)");
     kv("Claims / losses", "None known — no claims or losses reported in the last 5 years (broker statement of no loss on file).");
@@ -183,7 +193,29 @@ const sovRows = (over: Partial<SovRow>[]): SovRow[] =>
   }));
 
 const claimsRows = (c: ClaimRecord[]): Record<string, any>[] =>
-  c.map((x) => ({ "Claim Date": x.date, Description: x.description, "Amount Paid": x.amount_paid ?? "", Status: x.status }));
+  c.map((x) => ({
+    "Claim Date": x.date,
+    Description: x.description,
+    "Amount Paid": x.amount_paid ?? "",
+    "Outstanding Reserves": x.reserves_outstanding ?? "",
+    Status: x.status,
+  }));
+
+/** Build a realistic loss-run workbook with an issuance ("as of") date header. */
+function buildLossRunsXlsx(claims: ClaimRecord[], asOfDate: string, insured: string): Buffer {
+  const aoa: any[][] = [
+    ["LOSS RUN", insured],
+    ["Issued / As Of", asOfDate],
+    ["Coverage", "Property & General Liability — 5-year loss history"],
+    [],
+    ["Claim Date", "Description", "Amount Paid", "Outstanding Reserves", "Status"],
+    ...claims.map((c) => [c.date, c.description, c.amount_paid ?? "", c.reserves_outstanding ?? "", c.status]),
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "LossRuns");
+  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+}
 
 export const SCENARIOS: Scenario[] = [
   {
@@ -286,7 +318,7 @@ export const SCENARIOS: Scenario[] = [
     groundTruth: {
       business_name: "GreenCycle Materials LLC", industry_class: "Waste Management / Recycling",
       total_insured_value: 3_800_000, location_count: 1, claim_count: 0,
-      expected_action: "decline", expected_outcome: "outside", expected_findings: [],
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },
   },
   {
@@ -314,7 +346,7 @@ export const SCENARIOS: Scenario[] = [
     groundTruth: {
       business_name: "Palmetto Hospitality Group LLC", industry_class: "Other / Unclassified",
       total_insured_value: 7_600_000, location_count: 2, claim_count: 0,
-      expected_action: "refer", expected_outcome: "higher_authority", expected_findings: [],
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },
   },
   {
@@ -344,7 +376,7 @@ export const SCENARIOS: Scenario[] = [
     groundTruth: {
       business_name: "Ironworks Metalworks Inc", industry_class: "Light Manufacturing",
       total_insured_value: 2_100_000, location_count: 1, claim_count: 4,
-      expected_action: "decline", expected_outcome: "outside", expected_findings: [],
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },
   },
   {
@@ -416,7 +448,7 @@ export const SCENARIOS: Scenario[] = [
     groundTruth: {
       business_name: "Old Town Antiques Inc", industry_class: "Retail",
       total_insured_value: 1_450_000, location_count: 1, claim_count: 0,
-      expected_action: "refer", expected_outcome: "higher_authority", expected_findings: [],
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },
   },
   {
@@ -442,7 +474,7 @@ export const SCENARIOS: Scenario[] = [
     groundTruth: {
       business_name: "Casa del Mar Restaurant LLC", industry_class: "Food Service / Restaurant",
       total_insured_value: 1_850_000, location_count: 1, claim_count: 0,
-      expected_action: "need_info", expected_outcome: "cannot_assess", expected_findings: [],
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },
   },
   {
@@ -467,7 +499,7 @@ export const SCENARIOS: Scenario[] = [
     groundTruth: {
       business_name: "Northgate Self Storage Partners LP", industry_class: "Warehousing / Distribution",
       total_insured_value: 6_500_000, location_count: 1, claim_count: 0,
-      expected_action: "refer", expected_outcome: "higher_authority", expected_findings: [],
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },
   },
   {
@@ -488,6 +520,177 @@ export const SCENARIOS: Scenario[] = [
       total_insured_value: 1_100_000, location_count: 0, claim_count: 0,
       expected_action: "need_info", expected_outcome: "cannot_assess",
       expected_findings: [{ type: "missing", contains: "application form" }, { type: "missing", contains: "locations" }],
+    },
+  },
+  {
+    key: "senior_review",
+    title: "13. TIV above $10M — senior underwriter",
+    email: {
+      broker_name: "Grace Lindqvist",
+      broker_email: "glindqvist@northwindcommercial.com",
+      subject: "Submission — Cascade Ridge Brewing Co (3 sites)",
+      body: "Larger account for you — three production sites. Application, SOV and loss runs attached. Total values just over $12M.\n\nGrace",
+    },
+    application: {
+      business_name: "Cascade Ridge Brewing Co LLC",
+      business_activities: "Craft brewing and packaging: three production facilities with fermentation tanks, canning lines and warehousing. Taprooms at two sites.",
+      year_founded: 2011, employees: 120, annual_revenue: 28_000_000,
+      coverages: ["property", "general_liability", "business_interruption"],
+      policy_start_date: "2027-03-01",
+      tiv_total: 12_900_000,
+    },
+    sov: sovRows([
+      { address: "400 Brewery Ln", city: "Bend", state: "OR", county: "Deschutes", zip: "97701", building: 5_800_000, contents: 1_600_000, bi: 900_000, year_built: 2012, construction: "Steel frame" },
+      { address: "88 Orchard Way", city: "Yakima", state: "WA", county: "Yakima", zip: "98901", building: 2_300_000, contents: 700_000, bi: 400_000, year_built: 2015, construction: "Masonry" },
+      { address: "1201 River Rd", city: "Boise", state: "ID", county: "Ada", zip: "83702", building: 700_000, contents: 300_000, bi: 200_000, year_built: 2018, construction: "Steel frame" },
+    ]),
+    claims: [],
+    groundTruth: {
+      business_name: "Cascade Ridge Brewing Co LLC", industry_class: "Light Manufacturing",
+      total_insured_value: 12_900_000, location_count: 3, claim_count: 0,
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
+    },
+  },
+  {
+    key: "cuo_review",
+    title: "14. TIV above $50M — CUO review",
+    email: {
+      broker_name: "Hugo Palacios",
+      broker_email: "hpalacios@meridiancomrisk.com",
+      subject: "Submission — Meridian Cold Storage portfolio",
+      body: "Portfolio account, well above your standard authority — please route appropriately. Full schedule attached.\n\nHugo",
+    },
+    application: {
+      business_name: "Meridian Cold Storage Partners LP",
+      business_activities: "Owner-operator of five cold-storage warehouses: refrigerated food distribution, ammonia refrigeration systems, dock operations.",
+      year_founded: 2006, employees: 210, annual_revenue: 64_000_000,
+      coverages: ["property", "general_liability", "business_interruption"],
+      policy_start_date: "2027-04-15",
+      tiv_total: 62_000_000,
+    },
+    sov: sovRows([
+      { address: "500 Cold Chain Pkwy", city: "Fresno", state: "CA", county: "Fresno", zip: "93706", building: 21_000_000, contents: 6_000_000, bi: 4_000_000, year_built: 2010, construction: "Concrete tilt-up" },
+      { address: "2200 Freeze Rd", city: "Kansas City", state: "KS", county: "Wyandotte", zip: "66101", building: 14_000_000, contents: 4_000_000, bi: 3_000_000, year_built: 2014, construction: "Steel frame" },
+      { address: "77 Chiller Blvd", city: "Grand Rapids", state: "MI", county: "Kent", zip: "49503", building: 6_500_000, contents: 2_000_000, bi: 1_500_000, year_built: 2016, construction: "Steel frame" },
+    ]),
+    claims: [],
+    groundTruth: {
+      business_name: "Meridian Cold Storage Partners LP", industry_class: "Warehousing / Distribution",
+      total_insured_value: 62_000_000, location_count: 3, claim_count: 0,
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
+    },
+  },
+  {
+    key: "exception_low_value",
+    title: "15. Low-value excluded industry — appetite exception referral",
+    email: {
+      broker_name: "Bev Santos",
+      broker_email: "bsantos@lakeshoreinsgrp.com",
+      subject: "Submission — Liberty Fireworks Retail, Rapid City SD",
+      body: "Seasonal fireworks retailer, small values. I know it's unusual — please review against appetite.\n\nBev",
+    },
+    application: {
+      business_name: "Liberty Fireworks Retail LLC",
+      business_activities: "Seasonal retail of consumer fireworks: freestanding tent and permanent storefront, inventory stored in approved magazine containers per ATF rules.",
+      year_founded: 2019, employees: 8,
+      coverages: ["property", "general_liability"],
+      policy_start_date: "2027-06-01",
+      tiv_total: 350_000,
+    },
+    sov: sovRows([{ address: "1901 E Mall Dr", city: "Rapid City", state: "SD", county: "Pennington", zip: "57701", building: 180_000, contents: 130_000, bi: 40_000, year_built: 2019, construction: "Metal tent / temporary structure" }]),
+    claims: [],
+    groundTruth: {
+      business_name: "Liberty Fireworks Retail LLC", industry_class: "Fireworks / Pyrotechnics",
+      total_insured_value: 350_000, location_count: 1, claim_count: 0,
+      expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
+    },
+  },
+  {
+    key: "claims_stale",
+    title: "16. Loss runs issued more than 90 days ago",
+    email: {
+      broker_name: "Owen Bradley",
+      broker_email: "obradley@summitvalleyins.com",
+      subject: "Submission — Pioneer Tooling, Tulsa OK",
+      body: "Attached is the loss run from the expiring policy — it's the one the client had on file.\n\nOwen",
+    },
+    application: {
+      business_name: "Pioneer Tooling Inc",
+      business_activities: "Precision CNC machining of aerospace components. Small lathe and mill operations, no chemical processing.",
+      year_founded: 1994, employees: 41, annual_revenue: 9_200_000,
+      coverages: ["property", "general_liability"],
+      policy_start_date: "2027-03-01",
+      tiv_total: 3_400_000,
+    },
+    sov: sovRows([{ address: "221 Garnet industrial Cir", city: "Tulsa", state: "OK", county: "Tulsa", zip: "74116", building: 2_300_000, contents: 800_000, bi: 300_000, year_built: 1996, construction: "Steel frame" }]),
+    claims: [
+      { date: "2023-08-14", description: "Fire — machine coolant spill", amount_paid: 64_000, reserves_outstanding: 0, status: "Closed" },
+      { date: "2025-02-02", description: "Wind damage to roof", amount_paid: 22_000, reserves_outstanding: 0, status: "Closed" },
+    ],
+    claims_as_of: "2026-08-01", // ~150 days before the demo date → stale
+    groundTruth: {
+      business_name: "Pioneer Tooling Inc", industry_class: "Light Manufacturing",
+      total_insured_value: 3_400_000, location_count: 1, claim_count: 2,
+      expected_action: "need_info", expected_outcome: "cannot_assess",
+      expected_findings: [],
+    },
+  },
+  {
+    key: "building_incomplete",
+    title: "17. Incomplete building details",
+    email: {
+      broker_name: "Tess Moreau",
+      broker_email: "tmoreau@harborlineagency.com",
+      subject: "Submission — Gallery Row Framing, New Orleans LA",
+      body: "Details for the building age are patchy — it's an older building. SOV attached.\n\nTess",
+    },
+    application: {
+      business_name: "Gallery Row Framing LLC",
+      business_activities: "Custom picture framing workshop and gallery retail. Mat cutting, glass cutting, no welding.",
+      year_founded: 2016, employees: 7,
+      coverages: ["property", "general_liability"],
+      policy_start_date: "2027-02-20",
+      tiv_total: 780_000,
+    },
+    sov: sovRows([{ address: "940 Journal St", city: "New Orleans", state: "LA", county: "Orleans", zip: "70116", building: 480_000, contents: 220_000, bi: 80_000, year_built: null, construction: null }]),
+    claims: [],
+    groundTruth: {
+      business_name: "Gallery Row Framing LLC", industry_class: "Retail",
+      total_insured_value: 780_000, location_count: 1, claim_count: 0,
+      expected_action: "need_info", expected_outcome: "cannot_assess",
+      expected_findings: [],
+    },
+  },
+  {
+    key: "large_multiloc",
+    title: "18. Large multi-location schedule within standard authority",
+    email: {
+      broker_name: "Adam Prewitt",
+      broker_email: "aprewitt@tristarbrokerage.com",
+      subject: "Submission — Metro Mini Storage (6 sites, TX/OK)",
+      body: "Six-site self-storage portfolio, all values on the SOV. Should sit inside your standard authority — please confirm.\n\nAdam",
+    },
+    application: {
+      business_name: "Metro Mini Storage Holdings LLC",
+      business_activities: "Six self-storage facilities with gated keypad access, unit mix 5x5 to 10x30, resident managers at three sites. No vehicle or RV storage.",
+      year_founded: 2012, employees: 12,
+      coverages: ["property", "general_liability"],
+      policy_start_date: "2027-02-01",
+      tiv_total: 9_800_000,
+    },
+    sov: sovRows([
+      { address: "3100 W Mockingbird Ln", city: "Dallas", state: "TX", county: "Dallas", zip: "75235", building: 1_900_000, contents: 300_000, bi: 200_000, year_built: 2005, construction: "Masonry" },
+      { address: "900 NE 23rd St", city: "Oklahoma City", state: "OK", county: "Oklahoma", zip: "73105", building: 1_500_000, contents: 220_000, bi: 150_000, year_built: 2008, construction: "Masonry" },
+      { address: "4550 Frankford Rd", city: "Dallas", state: "TX", county: "Dallas", zip: "75287", building: 1_600_000, contents: 240_000, bi: 160_000, year_built: 2010, construction: "Masonry" },
+      { address: "1220 SW 89th St", city: "Oklahoma City", state: "OK", county: "Oklahoma", zip: "73139", building: 1_300_000, contents: 180_000, bi: 120_000, year_built: 2012, construction: "Masonry" },
+      { address: "6700 Abrams Rd", city: "Dallas", state: "TX", county: "Dallas", zip: "75231", building: 950_000, contents: 130_000, bi: 90_000, year_built: 2015, construction: "Masonry" },
+      { address: "3301 S Interstate 35", city: "Austin", state: "TX", county: "Travis", zip: "78741", building: 500_000, contents: 70_000, bi: 50_000, year_built: 2018, construction: "Steel frame" },
+    ]),
+    claims: [],
+    groundTruth: {
+      business_name: "Metro Mini Storage Holdings LLC", industry_class: "Warehousing / Distribution",
+      total_insured_value: 9_660_000, location_count: 6, claim_count: 0,
+      expected_action: "quote", expected_outcome: "within", expected_findings: [],
     },
   },
 ];
@@ -523,7 +726,7 @@ export async function buildScenarioAttachments(sc: Scenario): Promise<{ email: I
     }));
     const buf = buildXlsx(rows, "Locations");
     // TIV total row appended on a second sheet
-    const wbRows = [{ Description: "TOTAL INSURED VALUE", Amount: sov.reduce((s, l) => s + l.building + l.contents + l.bi, 0) }];
+    const wbRows = [{ Description: "TOTAL INSURED VALUE", Amount: sov.reduce((s, l) => s + (l.building ?? 0) + (l.contents ?? 0) + (l.bi ?? 0), 0) }];
     const buf2 = buildXlsx(wbRows, "Summary");
     const merged = XLSX.read(buf, { type: "buffer" });
     const ws2 = XLSX.read(buf2, { type: "buffer" }).Sheets["Summary"];
@@ -534,7 +737,7 @@ export async function buildScenarioAttachments(sc: Scenario): Promise<{ email: I
     attachments.push({
       filename: "Loss-Runs.xlsx",
       mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      data: buildXlsx(claimsRows(claims), "Claims"),
+      data: buildLossRunsXlsx(claims, sc.claims_as_of ?? "2026-12-15", app?.business_name ?? sc.email.subject),
     });
   }
   return { email: sc.email, attachments };

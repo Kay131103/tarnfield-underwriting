@@ -2,12 +2,14 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { db, initDb } from "@/db";
 
 export type Role = "assistant" | "underwriter" | "compliance" | "admin";
+export type Authority = "standard" | "senior" | "cuo";
 
 export interface UserRow {
   id: string;
   email: string;
   name: string;
   role: Role;
+  authority: Authority;
 }
 
 export function hashPassword(pw: string): string {
@@ -25,10 +27,11 @@ export function verifyPassword(pw: string, stored: string): boolean {
 
 /** Demo users (documented assumption; seeded automatically). */
 export const DEMO_USERS = [
-  { id: "u_assistant1", email: "assistant@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Priya Nair", role: "assistant" as Role },
-  { id: "u_underwriter1", email: "underwriter@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Mark Ellison", role: "underwriter" as Role },
-  { id: "u_underwriter2", email: "senior@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Dana Whitfield", role: "underwriter" as Role },
-  { id: "u_compliance", email: "compliance@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Audit Bot", role: "compliance" as Role },
+  { id: "u_assistant1", email: "assistant@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Priya Nair", role: "assistant" as Role, authority: "standard" as Authority },
+  { id: "u_underwriter1", email: "underwriter@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Mark Ellison", role: "underwriter" as Role, authority: "standard" as Authority },
+  { id: "u_senior1", email: "senior@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Dana Whitfield", role: "underwriter" as Role, authority: "senior" as Authority },
+  { id: "u_cuo", email: "cuo@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Alan Tarnfield", role: "underwriter" as Role, authority: "cuo" as Authority },
+  { id: "u_compliance", email: "compliance@tarnfield.com", passwordHash: hashPassword("tarnfield"), name: "Audit Bot", role: "compliance" as Role, authority: "standard" as Authority },
 ];
 
 const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -47,11 +50,19 @@ export async function userFromToken(token: string | null | undefined): Promise<U
   if (!token) return null;
   await initDb();
   const res = await db().execute({
-    sql: "SELECT u.id, u.email, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?",
+    sql: "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?",
     args: [token, Date.now()],
   });
   const row = res.rows[0] as any;
-  return row ? { id: row.id, email: row.email, name: row.name, role: row.role } : null;
+  if (!row) return null;
+  // older DBs may not have the authority column
+  let authority: Authority = "standard";
+  try {
+    authority = (row.authority as Authority) ?? "standard";
+  } catch {
+    /* column missing */
+  }
+  return { id: row.id, email: row.email, name: row.name, role: row.role, authority };
 }
 
 export function bearerFrom(req: Request): string | null {

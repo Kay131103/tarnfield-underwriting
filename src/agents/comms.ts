@@ -49,7 +49,7 @@ export async function persistDraft(submissionId: string, draft: { subject: strin
 
 export async function markInfoRequested(submissionId: string): Promise<void> {
   await db().execute({
-    sql: "UPDATE submissions SET status = 'needs_info', waitlisted_at = ? WHERE id = ?",
+    sql: "UPDATE submissions SET status = 'AWAITING_BROKER_RESPONSE', waitlisted_at = ? WHERE id = ?",
     args: [Date.now(), submissionId],
   });
 }

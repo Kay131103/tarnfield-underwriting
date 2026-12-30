@@ -52,6 +52,37 @@ async function main() {
   const d4 = await r4.json();
   console.log(r4.status === 200 ? `✓ underwriter decision recorded (${d4.action}, override=${d4.override})` : `✗ decision failed: ${JSON.stringify(d4)}`);
 
+  // AUTHORITY: standard underwriter cannot quote >$10M (senior review scenario) → 403
+  const sr = subs.submissions.find((s: any) => s.ref === "SUB-2026-0013" && !s.decided_by) ?? subs.submissions.find((s: any) => (s.tiv_usd ?? 0) > 10_000_000 && !s.decided_by);
+  if (sr) {
+    const ra = await fetch(`${BASE}/api/submissions/${sr.id}/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${uw}` },
+      body: JSON.stringify({ action: "quote", rationale: "Attempting to quote above my underwriting authority — must be blocked" }),
+    });
+    const da = await ra.json();
+    console.log(ra.status === 403 && da.code === "AUTHORITY_INSUFFICIENT" ? `✓ quote above $10M blocked for standard underwriter (403 AUTHORITY_INSUFFICIENT)` : `✗ authority check got ${ra.status}: ${JSON.stringify(da)}`);
+
+    // …but can still REFER it
+    const rr = await fetch(`${BASE}/api/submissions/${sr.id}/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${uw}` },
+      body: JSON.stringify({ action: "refer", rationale: "Above my quote authority — referring to senior underwriter for review" }),
+    });
+    console.log(rr.status === 200 ? "✓ referral allowed for standard underwriter" : `✗ referral got ${rr.status}: ${JSON.stringify(await rr.json())}`);
+
+    // senior underwriter CAN quote it
+    const senior = await login("senior@tarnfield.com");
+    const rs = await fetch(`${BASE}/api/submissions/${sr.id}/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${senior}` },
+      body: JSON.stringify({ action: "quote", rationale: "Senior underwriter review: within referral criteria and acceptable exposure; approving quote per appetite v2" }),
+    });
+    console.log(rs.status === 200 ? "✓ senior underwriter can quote above $10M" : `✗ senior quote got ${rs.status}: ${JSON.stringify(await rs.json())}`);
+  } else {
+    console.log("! no >$10M submission available for authority tests");
+  }
+
   // double decide → 409
   const r5 = await fetch(`${BASE}/api/submissions/${target.id}/decision`, {
     method: "POST",

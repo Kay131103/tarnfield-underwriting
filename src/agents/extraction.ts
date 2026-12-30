@@ -19,8 +19,10 @@ EXTRACTION RULES:
 - For every location and claim include source_ref like "application.pdf p.2 §Section 4" or "SOV.xlsx!Locations!C7".
 - Numbers: strip currency symbols/commas, use plain numbers in USD.
 - Dates: use YYYY-MM-DD when unambiguous, else give the raw string.
-- total_insured_value = the TOTAL insured value stated anywhere (usually the application or SOV). tiv_on_application = the TIV as printed on the application form specifically (for cross-checking).
+- total_insured_value = the TOTAL insured value stated anywhere (usually the application or SOV). tiv_on_application = the TIV as printed on the application form specifically (for cross-checking). Report BOTH even when they differ.
 - requested_coverages: map to this list where possible: property, general_liability, business_interruption, commercial_auto, cyber, equipment_breakdown, crime, inland_marine, workers_compensation, umbrella, other.
+- gl_limits_requested: for general liability requests, the requested per-occurrence and aggregate limits (numbers, USD) with source_ref; null if not stated.
+- claims_history: include claim date, description, amount paid, outstanding reserves (if shown) and status. If the loss-run document shows an issue/as-of date, put it in claims_doc_issued_date (YYYY-MM-DD) — that is the DOCUMENT issuance date, NOT a claim occurrence date.
 - industry_class: pick exactly one from the classification list based on business activities. If genuinely unclear use "Other / Unclassified".
 - missing_fields: list every field you could not find that seems required (business name, activities, broker, coverages, start date, locations, TIV, claims history).
 - uncertain_fields: fields where the source is ambiguous, handwritten, or partially legible.

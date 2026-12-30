@@ -8,6 +8,9 @@ import { assessAppetite, actionFromOutcome } from "@/agents/appetite";
 import { recommendSubmission, persistRecommendation } from "@/agents/recommendation";
 import { draftBrokerEmail, persistDraft } from "@/agents/comms";
 import { extractSheets, getDocuments, getDocumentContent, getSubmission } from "@/lib/ingest";
+import { reconcileValues, routingTiv, type ValueCheck } from "@/lib/reconciliation";
+import { requiredAuthority } from "@/lib/appetite/rules";
+import type { SubmissionState } from "@/lib/state";
 
 /**
  * Orchestrator — a deterministic stage machine. Each LLM-backed stage is wrapped
@@ -139,11 +142,10 @@ export async function processStep(submissionId: string): Promise<StageResult> {
     case "appetite":
       return runRecommendationStage(submissionId);
     case "recommendation":
-      await setStage(submissionId, "human_review", "ready");
+      await setStage(submissionId, "human_review", "READY_FOR_UNDERWRITING");
       await db().execute({ sql: "UPDATE submissions SET process_finished_at = ? WHERE id = ?", args: [Date.now(), submissionId] });
       await audit(submissionId, "system", null, "Pipeline", "pipeline.ready_for_review", {});
-      return { done: true, stage: "human_review", status: "ready" };
-      return { done: true, stage: "human_review", status: "ready" };
+      return { done: true, stage: "human_review", status: "READY_FOR_UNDERWRITING" };
     case "human_review":
     case "done":
       return { done: true, stage, status: sub.status };
@@ -198,38 +200,58 @@ async function runExtraction(submissionId: string): Promise<StageResult> {
   });
 
   if (!result.ok) {
-    await setStage(submissionId, "extraction", "error");
-    await db().execute({ sql: "UPDATE submissions SET status='error' WHERE id=?", args: [submissionId] });
-    return { done: false, stage: "extraction", status: "error", message: result.error };
+    await setStage(submissionId, "extraction", "PROCESSING_FAILED");
+    await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
+    return { done: false, stage: "extraction", status: "PROCESSING_FAILED", message: result.error };
   }
-  await setStage(submissionId, "extraction", "processing");
-  return { done: false, stage: "extraction", status: "processing" };
+  await setStage(submissionId, "extraction", "PROCESSING");
+  return { done: false, stage: "extraction", status: "PROCESSING" };
 }
 
 async function runValidationStage(submissionId: string): Promise<StageResult> {
-  await setStage(submissionId, "validation", "processing");
+  await setStage(submissionId, "validation", "PROCESSING");
   const sub = await getSubmission(submissionId);
   const data = await loadExtracted(submissionId);
   const docs = await getDocuments(submissionId);
   const { suspicious } = await getSuspiciousFlags(submissionId);
 
-  const findings = runDeterministicValidation(data, {
-    hasApplicationDoc: docs.some((d: any) => d.kind === "application"),
-    hasSovDoc: docs.some((d: any) => d.kind === "sov"),
-    hasClaimsDoc: docs.some((d: any) => d.kind === "claims") || data.claims_history != null,
-    duplicateOf: sub.is_duplicate_of ?? null,
-    suspicious,
+  // deterministic insured-value reconciliation (client's highest-priority safeguard)
+  const valueCheck = reconcileValues(data);
+  const reconFindings = reconciliationFindings(valueCheck);
+
+  const findings = [
+    ...reconFindings,
+    ...runDeterministicValidation(data, {
+      hasApplicationDoc: docs.some((d: any) => d.kind === "application"),
+      hasSovDoc: docs.some((d: any) => d.kind === "sov"),
+      hasClaimsDoc: docs.some((d: any) => d.kind === "claims") || data.claims_history != null,
+      duplicateOf: sub.is_duplicate_of ?? null,
+      suspicious,
+    }),
+  ];
+
+  // persist reconciliation result on the submission
+  await db().execute({
+    sql: "UPDATE submissions SET computed_tiv_cents = ?, value_verified = ?, required_authority = ? WHERE id = ?",
+    args: [valueCheck.computed_total_cents, valueCheck.verified ? 1 : 0, requiredAuthority(routingTiv(valueCheck)), submissionId],
   });
 
   const blockers = findings.filter((f) => f.severity === "blocker").length;
   const warnings = findings.filter((f) => f.severity === "warning").length;
   await persistFindings(submissionId, findings);
   await db().execute({
-    sql: "UPDATE submissions SET completeness = ?, status = 'processing' WHERE id = ?",
-    args: [blockers > 0 ? "incomplete" : warnings > 0 ? "minor_issues" : "complete", submissionId],
+    sql: "UPDATE submissions SET completeness = ?, status = ? WHERE id = ?",
+    args: [blockers > 0 ? "incomplete" : warnings > 0 ? "minor_issues" : "complete", "NEEDS_ASSISTANT_REVIEW", submissionId],
+  });
+  await audit(submissionId, "system", null, "Pipeline", "value.reconciliation", {
+    computed_total_usd: valueCheck.computed_total_usd,
+    declared: valueCheck.declared,
+    conflicts: valueCheck.conflicts.length,
+    duplicate_locations: valueCheck.duplicate_locations,
+    verified: valueCheck.verified,
   });
 
-  // if blockers → draft info request automatically (agent), human sends it
+  // if blockers → draft info request automatically (agent), human approves & sends
   if (blockers > 0) {
     const questions = questionsFromFindings(findings);
     const result = await recordRun(submissionId, "comms", async () => {
@@ -246,15 +268,44 @@ async function runValidationStage(submissionId: string): Promise<StageResult> {
       return `draft prepared (${draft.questions.length} questions)`;
     });
     if (!result.ok) {
-      await setStage(submissionId, "validation", "error");
-      await db().execute({ sql: "UPDATE submissions SET status='error' WHERE id=?", args: [submissionId] });
-      return { done: false, stage: "validation", status: "error", message: result.error };
+      await setStage(submissionId, "validation", "PROCESSING_FAILED");
+      await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
+      return { done: false, stage: "validation", status: "PROCESSING_FAILED", message: result.error };
     }
-    await setStage(submissionId, "validation", "processing");
-    return { done: false, stage: "validation", status: "processing" };
+    await db().execute({ sql: "UPDATE submissions SET status = 'AWAITING_BROKER_APPROVAL' WHERE id = ?", args: [submissionId] });
   }
-  await setStage(submissionId, "validation", "processing");
-  return { done: false, stage: "validation", status: "processing" };
+  await setStage(submissionId, "validation", "PROCESSING");
+  return { done: false, stage: "validation", status: "PROCESSING" };
+}
+
+/** Deterministic findings from insured-value reconciliation. */
+function reconciliationFindings(check: ValueCheck): Finding[] {
+  const out: Finding[] = [];
+  for (const c of check.conflicts) {
+    out.push({
+      type: "conflict",
+      severity: "blocker",
+      message: `Insured value discrepancy: ${c.a.label} = ${c.a.value != null ? "$" + c.a.value.toLocaleString("en-US") : "?"} vs ${c.b.label} = ${c.b.value != null ? "$" + c.b.value.toLocaleString("en-US") : "?"} (Δ $${c.delta_usd.toLocaleString("en-US")}) — broker must confirm the correct figure before this submission can be quoted`,
+      evidence: `${c.a.source_ref} vs ${c.b.source_ref}`,
+    });
+  }
+  for (const d of check.duplicate_locations) {
+    out.push({
+      type: "conflict",
+      severity: "blocker",
+      message: `Duplicate location rows detected for "${d}" — confirm the correct schedule entry with the broker`,
+      evidence: "SOV location schedule",
+    });
+  }
+  if (check.missing_component_values > 0) {
+    out.push({
+      type: "manual_verify",
+      severity: "warning",
+      message: `${check.missing_component_values} location(s) missing insured component values (building/contents/BI)`,
+      evidence: "SOV/application",
+    });
+  }
+  return out;
 }
 
 async function getSuspiciousFlags(submissionId: string): Promise<{ suspicious: string[] }> {
@@ -272,30 +323,31 @@ async function getSuspiciousFlags(submissionId: string): Promise<{ suspicious: s
 }
 
 async function runAppetiteStage(submissionId: string): Promise<StageResult> {
-  await setStage(submissionId, "appetite", "processing");
+  await setStage(submissionId, "appetite", "PROCESSING");
   const data = await loadExtracted(submissionId);
+  const valueCheck = reconcileValues(data);
   const result = await recordRun(submissionId, "appetite", async () => {
-    const { overall } = await assessAppetite(submissionId, data);
+    const { overall } = await assessAppetite(submissionId, data, valueCheck);
     return `outcome ${overall}`;
   });
   if (!result.ok) {
-    await setStage(submissionId, "appetite", "error");
-    await db().execute({ sql: "UPDATE submissions SET status='error' WHERE id=?", args: [submissionId] });
-    return { done: false, stage: "appetite", status: "error", message: result.error };
+    await setStage(submissionId, "appetite", "PROCESSING_FAILED");
+    await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
+    return { done: false, stage: "appetite", status: "PROCESSING_FAILED", message: result.error };
   }
-  await setStage(submissionId, "appetite", "processing");
-  return { done: false, stage: "appetite", status: "processing" };
+  await setStage(submissionId, "appetite", "PROCESSING");
+  return { done: false, stage: "appetite", status: "PROCESSING" };
 }
 
 async function runRecommendationStage(submissionId: string): Promise<StageResult> {
-  await setStage(submissionId, "recommendation", "processing");
+  await setStage(submissionId, "recommendation", "PROCESSING");
   const data = await loadExtracted(submissionId);
   const findings = await getFindings(submissionId);
   const assessments = await getAssessments(submissionId);
   const sub = await getSubmission(submissionId);
   const hasBlockers = findings.some((f) => f.severity === "blocker");
   const worst = assessments.reduce((w, a) => {
-    const order = ["outside", "higher_authority", "cannot_assess", "within"];
+    const order = ["referral_required", "cannot_assess", "within"];
     return order.indexOf(a.result) < order.indexOf(w) ? a.result : w;
   }, "within");
 
@@ -312,25 +364,23 @@ async function runRecommendationStage(submissionId: string): Promise<StageResult
     return `action ${rec.action}${rec.action_overridden_by_code ? " (code override)" : ""}`;
   });
   if (!result.ok) {
-    await setStage(submissionId, "recommendation", "error");
-    await db().execute({ sql: "UPDATE submissions SET status='error' WHERE id=?", args: [submissionId] });
-    return { done: false, stage: "recommendation", status: "error", message: result.error };
+    await setStage(submissionId, "recommendation", "PROCESSING_FAILED");
+    await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
+    return { done: false, stage: "recommendation", status: "PROCESSING_FAILED", message: result.error };
   }
-  await setStage(submissionId, "recommendation", "processing");
-  return { done: false, stage: "recommendation", status: "processing" };
+  await setStage(submissionId, "recommendation", "PROCESSING");
+  return { done: false, stage: "recommendation", status: "PROCESSING" };
 }
 
 /** Run the full pipeline (used by local evals/seeding; UI drives step-by-step). */
 export async function processAll(submissionId: string, maxSteps = 8): Promise<StageResult> {
-  let last: StageResult = { done: false, stage: "intake", status: "new" };
+  let last: StageResult = { done: false, stage: "intake", status: "RECEIVED" };
   for (let i = 0; i < maxSteps; i++) {
     last = await processStep(submissionId);
     if (last.done) return last;
-    if (last.status === "error") return last;
+    if (last.status === "PROCESSING_FAILED") return last;
   }
   return last;
 }
-
-export { rowsToData };
 
 

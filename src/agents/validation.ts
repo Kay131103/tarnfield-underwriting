@@ -50,33 +50,9 @@ export function runDeterministicValidation(
     });
   }
 
-  // TIV vs location sum
-  if (data.total_insured_value != null && data.locations?.length) {
-    const sum = data.locations.reduce(
-      (s, l) => s + (l.building_value ?? 0) + (l.contents_value ?? 0) + (l.business_interruption_value ?? 0),
-      0,
-    );
-    const diff = Math.abs(sum - data.total_insured_value);
-    const tol = Math.max(0.01 * data.total_insured_value, 1000);
-    if (sum > 0 && diff > tol) {
-      findings.push({
-        type: "calculation",
-        severity: "blocker",
-        message: `Location values add up to $${sum.toLocaleString("en-US")} but stated TIV is $${data.total_insured_value.toLocaleString("en-US")} (${((diff / Math.max(sum, 1)) * 100).toFixed(1)}% difference)`,
-        evidence: `Σ(locations) = ${sum.toLocaleString("en-US")} vs TIV = ${data.total_insured_value.toLocaleString("en-US")}`,
-      });
-    }
-  }
-
-  // TIV conflict between documents
-  if (data.tiv_on_application != null && data.total_insured_value != null && data.tiv_on_application !== data.total_insured_value) {
-    findings.push({
-      type: "conflict",
-      severity: "blocker",
-      message: `Conflicting total insured values: application states $${data.tiv_on_application.toLocaleString("en-US")}, schedule states $${data.total_insured_value.toLocaleString("en-US")}`,
-      evidence: "application.pdf vs SOV",
-    });
-  }
+  // NOTE: insured-value reconciliation (TIV sums, cross-document conflicts,
+  // duplicate locations) is performed by lib/reconciliation.ts and merged in by
+  // the orchestrator — deterministic integer-cent arithmetic, never the LLM.
 
   // locations sanity
   for (const [i, l] of (data.locations ?? []).entries()) {

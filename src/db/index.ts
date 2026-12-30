@@ -1,7 +1,7 @@
 import { createClient, type Client } from "@libsql/client";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { APPETITE_RULES_V1 } from "@/lib/appetite/rules";
+import { APPETITE_RULES_V2 } from "@/lib/appetite/rules";
 import { DEMO_USERS } from "@/lib/auth";
 
 /**
@@ -48,6 +48,7 @@ async function doInit() {
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
       role TEXT NOT NULL, -- assistant | underwriter | compliance | admin
+      authority TEXT NOT NULL DEFAULT 'standard', -- standard | senior | cuo
       created_at INTEGER NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS sessions (
@@ -66,20 +67,24 @@ async function doInit() {
       email_subject TEXT DEFAULT '',
       email_body TEXT NOT NULL,
       business_name TEXT DEFAULT '',
-      status TEXT NOT NULL,              -- new | processing | needs_info | ready | decided | error
-      stage TEXT NOT NULL,               -- intake | extraction | validation | appetite | recommendation | human_review | done
-      completeness TEXT DEFAULT 'unknown', -- complete | incomplete | unknown
+      status TEXT NOT NULL,              -- workflow state machine (lib/state.ts)
+      stage TEXT NOT NULL,               -- pipeline pointer: intake|extraction|validation|appetite|recommendation|human_review|done
+      completeness TEXT DEFAULT 'unknown',
       tiv_usd REAL,
+      computed_tiv_cents INTEGER,
+      value_verified INTEGER,
+      required_authority TEXT,           -- standard | senior | cuo (deterministic)
       assigned_underwriter_id TEXT,
       decision TEXT,                     -- quote | decline | refer
       decision_rationale TEXT,
+      decision_snapshot TEXT,
       decided_by TEXT,
       decided_at INTEGER,
-      recommended_action TEXT,           -- quote | decline | refer | need_info
+      recommended_action TEXT,
       industry_class TEXT DEFAULT '',
       is_duplicate_of TEXT,
       dedupe_key TEXT,
-      waitlisted_at INTEGER,             -- when info was requested from broker
+      waitlisted_at INTEGER,
       policy_synced_at INTEGER,
       process_started_at INTEGER,
       process_finished_at INTEGER
@@ -191,8 +196,12 @@ async function doInit() {
     `CREATE TABLE IF NOT EXISTS policy_records (
       id TEXT PRIMARY KEY,
       submission_id TEXT NOT NULL,
+      sync_type TEXT NOT NULL DEFAULT 'decision',
       external_ref TEXT NOT NULL,
       payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 1,
+      last_error TEXT,
       synced_by TEXT NOT NULL,
       synced_at INTEGER NOT NULL
     )`,
@@ -216,6 +225,22 @@ async function doInit() {
   ];
   for (const sql of stmts) await d.execute(sql);
 
+  // lightweight migrations for databases created before v2 of the schema
+  for (const col of [
+    "authority TEXT NOT NULL DEFAULT 'standard'",
+    "computed_tiv_cents INTEGER",
+    "value_verified INTEGER",
+    "required_authority TEXT",
+    "decision_snapshot TEXT",
+  ]) {
+    const table = col.startsWith("authority") ? "users" : "submissions";
+    try {
+      await d.execute(`ALTER TABLE ${table} ADD COLUMN ${col}`);
+    } catch {
+      /* column already exists */
+    }
+  }
+
   await seedUsers(d);
   await seedRules(d);
 }
@@ -225,16 +250,17 @@ async function seedUsers(d: Client) {
   if (Number(existing.rows[0].n) > 0) return;
   for (const u of DEMO_USERS) {
     await d.execute({
-      sql: "INSERT OR IGNORE INTO users VALUES (?,?,?,?,?,?)",
-      args: [u.id, u.email, u.passwordHash, u.name, u.role, Date.now()],
+      sql: "INSERT OR IGNORE INTO users (id, email, password_hash, name, role, authority, created_at) VALUES (?,?,?,?,?,?,?)",
+      args: [u.id, u.email, u.passwordHash, u.name, u.role, u.authority, Date.now()],
     });
   }
 }
 
 async function seedRules(d: Client) {
-  const existing = await d.execute("SELECT COUNT(*) n FROM appetite_rules");
+  const existing = await d.execute("SELECT COUNT(*) n FROM appetite_rules WHERE version = 2");
   if (Number(existing.rows[0].n) > 0) return;
-  for (const r of APPETITE_RULES_V1) {
+  await d.execute("DELETE FROM appetite_rules WHERE version != 2");
+  for (const r of APPETITE_RULES_V2) {
     await d.execute({
       sql: "INSERT OR IGNORE INTO appetite_rules VALUES (?,?,?,?,?,?,?)",
       args: [`${r.version}:${r.code}`, r.version, r.code, r.title, r.kind, JSON.stringify(r.params), r.description],

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 export interface ParsedSheet {
   filename: string;
   sheet: string;
+  meta: string[]; // rows above the header table (e.g. "Issued / As Of: 2026-12-15")
   headers: string[];
   rows: { cells: Record<string, string>; ref: string }[];
 }
@@ -34,6 +35,12 @@ export function parseXlsx(buf: Buffer): ParsedSheet[] {
       }
     }
     const headers = (aoa[headerRow] as any[]).map((c) => String(c ?? "").trim());
+    // pre-header rows (labels like "Issued / As Of") are metadata, not data rows
+    const meta: string[] = [];
+    for (let r = 0; r < headerRow; r++) {
+      const line = (aoa[r] as any[]).map((c) => String(c ?? "").trim()).filter(Boolean);
+      if (line.length) meta.push(line.join(": ").replace(/\s+/g, " "));
+    }
     const rows: ParsedSheet["rows"] = [];
     for (let r = headerRow + 1; r < aoa.length; r++) {
       const line = aoa[r] as any[];
@@ -44,7 +51,7 @@ export function parseXlsx(buf: Buffer): ParsedSheet[] {
       });
       rows.push({ cells, ref: `${name}!A${range.s.r + r + 1}` });
     }
-    out.push({ filename: "", sheet: name, headers, rows });
+    out.push({ filename: "", sheet: name, meta, headers, rows });
   }
   return out;
 }
@@ -53,7 +60,9 @@ export function sheetsToText(sheets: ParsedSheet[]): string {
   return sheets
     .map(
       (s) =>
-        `## Sheet "${s.sheet}"\nHeaders: ${s.headers.join(" | ")}\n` +
+        `## Sheet "${s.sheet}"${s.filename ? ` (file: ${s.filename})` : ""}\n` +
+        (s.meta.length ? `Document info: ${s.meta.join("; ")}\n` : "") +
+        `Headers: ${s.headers.join(" | ")}\n` +
         s.rows
           .map(
             (r) =>
@@ -116,7 +125,7 @@ export async function ingest(email: IncomingEmail, attachments: IncomingAttachme
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     args: [
       id, ref, Date.now(), email.broker_name, email.broker_email, email.broker_phone ?? "",
-      email.subject, sanitizeUntrusted(email.body), "new", "intake", dedupeKey, duplicateOf,
+      email.subject, sanitizeUntrusted(email.body), "RECEIVED", "intake", dedupeKey, duplicateOf,
     ],
   });
 

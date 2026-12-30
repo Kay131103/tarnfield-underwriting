@@ -33,6 +33,7 @@ export const claimSchema = z.object({
   date: z.string().nullable(),
   description: z.string().nullable(),
   amount_paid: z.number().nullable(),
+  reserves_outstanding: z.number().nullable(),
   status: z.string().nullable(),
   source_ref: z.string().nullable(),
 });
@@ -46,10 +47,18 @@ export const extractionSchema = z.object({
   broker_phone: z.string().nullable(),
   requested_coverages: z.array(coverageEnum).nullable(),
   policy_start_date: z.string().nullable(),
+  gl_limits_requested: z
+    .object({
+      per_occurrence: z.number().nullable(),
+      aggregate: z.number().nullable(),
+      source_ref: z.string().nullable(),
+    })
+    .nullable(),
   locations: z.array(locationSchema).nullable(),
   total_insured_value: z.number().nullable(),
   tiv_on_application: z.number().nullable(),
   claims_history: z.array(claimSchema).nullable(),
+  claims_doc_issued_date: z.string().nullable(),
   employees: z.number().nullable(),
   annual_revenue: z.number().nullable(),
   notes: z.string().nullable(),

@@ -17,6 +17,7 @@ export interface ClaimRecord {
   date: string;
   description: string;
   amount_paid: number | null;
+  reserves_outstanding?: number | null;
   status: string;
   source_ref?: string;
 }
@@ -29,12 +30,14 @@ export interface ExtractedData {
   broker_name: string | null;
   broker_email: string | null;
   broker_phone: string | null;
-  requested_coverages: string[] | null; // e.g. ["property","general_liability","business_interruption"]
+  requested_coverages: string[] | null;
   policy_start_date: string | null;
+  gl_limits_requested: { per_occurrence: number | null; aggregate: number | null; source_ref: string | null } | null;
   locations: Location[] | null;
   total_insured_value: number | null;
-  tiv_on_application: number | null; // TIV as stated on the application (for conflict checks)
+  tiv_on_application: number | null;
   claims_history: ClaimRecord[] | null;
+  claims_doc_issued_date: string | null;
   employees: number | null;
   annual_revenue: number | null;
   notes: string | null;
@@ -60,10 +63,12 @@ export const FIELD_KEYS: (keyof ExtractedData)[] = [
   "broker_phone",
   "requested_coverages",
   "policy_start_date",
+  "gl_limits_requested",
   "locations",
   "total_insured_value",
   "tiv_on_application",
   "claims_history",
+  "claims_doc_issued_date",
   "employees",
   "annual_revenue",
   "notes",

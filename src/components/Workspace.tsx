@@ -41,11 +41,52 @@ const FIELD_LABELS: Record<string, string> = {
 
 const RESULT_COLOR: Record<string, string> = {
   within: "text-emerald-700 bg-emerald-50",
+  referral_required: "text-amber-700 bg-amber-50",
   outside: "text-red-700 bg-red-50",
   higher_authority: "text-amber-700 bg-amber-50",
   cannot_assess: "text-slate-700 bg-slate-100",
   na: "text-slate-400 bg-slate-50",
 };
+
+/** Authority implications of unreconciled values (addendum: routing is deterministic). */
+function authorityFor(tiv: number | null | undefined): string {
+  if (tiv == null) return "unknown";
+  if (tiv <= 10_000_000) return "standard underwriter (≤$10M)";
+  if (tiv <= 50_000_000) return "senior underwriter ($10M–$50M)";
+  return "Chief Underwriting Officer (>$50M)";
+}
+
+function AuthorityImplications({ fields }: { fields: any[] }) {
+  const get = (k: string) => {
+    const f = fields.find((x: any) => x.key === k);
+    return f?.value_json ? JSON.parse(f.value_json) : null;
+  };
+  const computed = get("locations");
+  const computedTotal = Array.isArray(computed)
+    ? computed.reduce((s: number, l: any) => s + (l.building_value ?? 0) + (l.contents_value ?? 0) + (l.business_interruption_value ?? 0), 0)
+    : null;
+  const appTiv = get("tiv_on_application");
+  const readings: [string, number | null][] = [
+    ["deterministic sum of scheduled location values", computedTotal],
+    ["application form value", appTiv],
+  ];
+  const distinct = new Map<string, number | null>();
+  for (const [label, v] of readings) if (v != null && v > 0) distinct.set(authorityFor(v), v);
+  if (distinct.size < 2) return null;
+  return (
+    <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs">
+      <p className="font-semibold text-amber-900">⚠ Authority implications of the unresolved value conflict</p>
+      <ul className="mt-1 space-y-0.5 text-amber-800">
+        {[...distinct.entries()].map(([auth, v]) => (
+          <li key={auth}>
+            ${v!.toLocaleString("en-US")} → would require <strong>{auth}</strong>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-amber-700">Authority routing stays deterministic; the conflict must be resolved with the broker first.</p>
+    </div>
+  );
+}
 
 function fmtValue(key: string, v: any): string {
   if (v == null) return "—";
@@ -107,6 +148,7 @@ export default function Workspace({
   if (!d) return <p className="p-10 text-sm text-slate-400">Loading…</p>;
   const s = d.submission;
   const blockers = d.findings.filter((f: any) => f.severity === "blocker" && !f.resolved);
+  const valueConflict = blockers.some((f: any) => f.type === "conflict" || f.type === "calculation");
   const rec = d.recommendation;
   const uncertainties = rec ? JSON.parse(rec.risk_factors ? rec.risk_factors : "[]") : [];
   const extra = rec?.uncertainties ? JSON.parse(rec.uncertainties) : { uncertainties: [], verification: [] };
@@ -315,7 +357,19 @@ export default function Workspace({
                     <p className="mt-1 whitespace-pre-wrap font-mono text-[11px]">{fmtValue(f.key, f.value_json == null ? null : JSON.parse(f.value_json))}</p>
                   )}
                   <p className="mt-1 text-[10px] text-slate-400">
-                    source: {f.source_ref ?? "—"}
+                    source:{" "}
+                    {f.source_doc_id && /p\.\s*\d+/.test(f.source_ref ?? "") ? (
+                      <a
+                        className="text-blue-700 underline"
+                        href={`/api/documents/${f.source_doc_id}#page=${(/p\.\s*(\d+)/.exec(f.source_ref) ?? [])[1] ?? 1}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {f.source_ref}
+                      </a>
+                    ) : (
+                      (f.source_ref ?? "—")
+                    )}
                     {f.original_value_json && <span className="ml-2 text-amber-600">human-corrected (AI original preserved)</span>}
                   </p>
                 </div>
@@ -455,6 +509,7 @@ export default function Workspace({
                     </ul>
                   </div>
                 </div>
+                {valueConflict && <AuthorityImplications fields={d.fields} />}
               </>
             ) : (
               <p className="text-xs text-slate-400">No recommendation yet — run the pipeline.</p>

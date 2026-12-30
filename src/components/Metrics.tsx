@@ -3,6 +3,27 @@
 import { api, usd, TOKEN_KEY } from "@/lib/client";
 import { useEffect, useState } from "react";
 
+/** Projected-capacity calculator (clearly labeled as projections). */
+function ImpactCalculator() {
+  const [remaining, setRemaining] = useState(15);
+  const monthlySavings = (45 - remaining) * 1200 / 60; // hours
+  const annual = monthlySavings * 12;
+  const fte = monthlySavings / 160;
+  return (
+    <div className="rounded-lg bg-blue-50 p-3 text-left">
+      <p className="text-[11px] font-semibold text-blue-900">Projected savings calculator</p>
+      <label className="mt-1 block text-[11px] text-blue-800">
+        Remaining assistant effort per submission: <strong>{remaining} min</strong>
+        <input type="range" min={5} max={45} value={remaining} onChange={(e) => setRemaining(Number(e.target.value))} className="w-full" />
+      </label>
+      <p className="text-[11px] text-blue-900">
+        Projected monthly savings: <strong>{monthlySavings.toFixed(0)} hrs</strong> · annual{" "}
+        <strong>{annual.toFixed(0)} hrs</strong> ≈ <strong>{fte.toFixed(1)} FTE</strong> capacity
+      </p>
+    </div>
+  );
+}
+
 export default function Metrics({ token }: { token: string }) {
   const [m, setM] = useState<any>(null);
 
@@ -46,6 +67,29 @@ export default function Metrics({ token }: { token: string }) {
           ))}
           {Object.keys(m.decision_mix).length === 0 && <span className="text-xs text-slate-400">No decisions recorded yet.</span>}
         </div>
+      </div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500">
+        <p className="font-semibold text-slate-600">Business impact baseline (client estimates) — projections, not measured results</p>
+        <div className="mt-2 grid grid-cols-4 gap-4 text-center">
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-lg font-bold text-slate-700">900 hrs</p>
+            <p className="text-[11px]">monthly manual effort<br />1,200 × 45 min</p>
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-lg font-bold text-slate-700">~10,800 hrs</p>
+            <p className="text-[11px]">annualized manual effort</p>
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-lg font-bold text-slate-700">480 / 720</p>
+            <p className="text-[11px]">incomplete vs complete<br />submissions per month</p>
+          </div>
+          <ImpactCalculator />
+        </div>
+        <p className="mt-2">
+          The agent pipeline handles the mechanical first read (extraction, arithmetic, appetite checks); human review,
+          clarification handling and decisions remain. Projections below assume remaining assistant effort per submission
+          is reduced from 45 minutes — they are <strong>projected capacity savings, not measured results</strong> and not headcount recommendations.
+        </p>
       </div>
       <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500">
         <p className="font-semibold text-slate-600">Prototype vs manual process</p>

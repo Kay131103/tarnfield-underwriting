@@ -24,7 +24,20 @@ Tarnfield receives ~1,200 commercial P&C submissions per month by email. Nine as
 
 Run `npx tsx scripts/evals.ts` (needs `GEMINI_API_KEY`; server on :3000 for enforcement tests). All numbers below are measured on the 12 synthetic scenarios — no fabricated figures.
 
-<!-- EVAL_RESULTS -->
+| Metric | Measured |
+|---|---|
+| Extraction accuracy (5 fields × 12 scenarios vs ground truth) | **100%** (60/60) |
+| Expected findings detected (missing info, conflicts, duplicates) | **6/6** |
+| False-positive blockers | **0** |
+| Appetite outcome correctness | **100%** (12/12) |
+| Recommended action correctness | **100%** (12/12) |
+| Evidence references complete | **12/12** |
+| Audit trail complete | **12/12** |
+| Avg pipeline latency (intake → recommendation) | **16.6 s** |
+| Human-approval enforcement checks | **8/8 passed** |
+| Scenario pass rate (all checks green) | **12/12** |
+
+Per-scenario detail: `eval-results.json`. Method: each synthetic scenario carries ground truth (business name, industry class, TIV, location/claim counts, expected findings, expected appetite outcome and action); the harness runs the real pipeline (real LLM extraction, deterministic validation/appetite, LLM recommendation) and scores it. The client's manual process averages ~3 working days for a first response; the prototype prepares a submission in ~17 seconds — a prototype measurement on synthetic data, not a production claim.
 
 ## Human-in-the-loop safeguards (server-enforced)
 

@@ -90,7 +90,9 @@ async function evalScenario(sc: Scenario, duplicateOf?: { email: typeof sc.email
     for (const expected of sc.groundTruth.expected_findings) {
       if (findingHit(findings, expected)) ev.findings_detected++;
     }
-    const expectedBlockers = sc.groundTruth.expected_findings.filter((f) => ["missing", "conflict", "calculation"].includes(f.type)).length;
+    const expectedBlockers = sc.groundTruth.expected_findings.filter(
+      (f) => ["missing", "conflict", "calculation", "conflict_or_calculation"].includes(f.type),
+    ).length;
     ev.false_positive_blockers = findings.filter((f) => f.severity === "blocker").length - expectedBlockers;
 
     // 3. appetite outcome

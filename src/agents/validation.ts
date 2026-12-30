@@ -42,7 +42,12 @@ export function runDeterministicValidation(
     findings.push({ type: "missing", severity: "warning", message: "Schedule of values (SOV) spreadsheet not attached", evidence: "no spreadsheet in submission" });
   }
   if (data.claims_history == null && !ctx.hasClaimsDoc) {
-    findings.push({ type: "missing", severity: "blocker", message: "Claims history not provided", evidence: "no claims document or extracted claims" });
+    findings.push({
+      type: "missing",
+      severity: "warning", // the application usually carries a loss statement; chase the loss runs, don't hard-block
+      message: "Claims history document (loss runs) not attached",
+      evidence: "no claims document or extracted claims",
+    });
   }
 
   // TIV vs location sum

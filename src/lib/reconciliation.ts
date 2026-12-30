@@ -83,13 +83,14 @@ export function reconcileValues(data: ExtractedData, extraDeclared: DeclaredFigu
         });
       }
     }
-  }
-  // declared figures that disagree with each other
-  for (let i = 0; i < declared.length; i++) {
-    for (let j = i + 1; j < declared.length; j++) {
-      const a = declared[i], b = declared[j];
-      if (a.value != null && b.value != null && a.value !== b.value) {
-        conflicts.push({ a, b, delta_usd: Math.abs(a.value - b.value) });
+  } else {
+    // no computable total (no locations) — fall back to declared-vs-declared only
+    for (let i = 0; i < declared.length; i++) {
+      for (let j = i + 1; j < declared.length; j++) {
+        const a = declared[i], b = declared[j];
+        if (a.value != null && b.value != null && a.value !== b.value) {
+          conflicts.push({ a, b, delta_usd: Math.abs(a.value - b.value) });
+        }
       }
     }
   }

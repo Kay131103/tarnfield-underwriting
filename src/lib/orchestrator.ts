@@ -9,6 +9,7 @@ import { recommendSubmission, persistRecommendation } from "@/agents/recommendat
 import { draftBrokerEmail, persistDraft } from "@/agents/comms";
 import { extractSheets, getDocuments, getDocumentContent, getSubmission } from "@/lib/ingest";
 import { reconcileValues, routingTiv, type ValueCheck } from "@/lib/reconciliation";
+import { crossCheckLocations } from "@/lib/crosscheck";
 import { requiredAuthority } from "@/lib/appetite/rules";
 import type { SubmissionState } from "@/lib/state";
 
@@ -172,6 +173,16 @@ async function runExtraction(submissionId: string): Promise<StageResult> {
       claimsPdf,
       sheets,
     });
+    // deterministic cross-check of location data against the parsed spreadsheet
+    const cc = crossCheckLocations(extraction, sheets);
+    if (cc.corrections.length && cc.locations) {
+      (extraction as any).locations = cc.locations.map((l) => ({
+        ...l,
+        source_ref: (l as any).source_ref ?? "SOV.xlsx (cross-checked)",
+      }));
+      extraction.uncertain_fields = [...new Set([...(extraction.uncertain_fields ?? []), ...cc.uncertain_fields.map((u) => u.split(" (")[0])])];
+      extraction.conflicting_values = [...new Set([...(extraction.conflicting_values ?? []), ...cc.conflicting_fields.map((c) => c.split(" (")[0])])];
+    }
     const meta: Record<string, { source_doc_id: string | null; source_ref: string | null; confidence: number | null }> = {
       business_name: { source_doc_id: appDoc?.id ?? null, source_ref: "application", confidence: null },
       locations: { source_doc_id: sheets.length ? docs.find((d: any) => d.kind === "sov")?.id ?? null : appDoc?.id ?? null, source_ref: "SOV/application", confidence: null },
@@ -181,11 +192,12 @@ async function runExtraction(submissionId: string): Promise<StageResult> {
     await saveExtracted(submissionId, extraction as unknown as ExtractedData, meta);
     // convenience columns for the dashboard
     await db().execute({
-      sql: "UPDATE submissions SET business_name=?, industry_class=?, tiv_usd=?, broker_name=?, broker_email=?, broker_phone=? WHERE id=?",
+      sql: "UPDATE submissions SET business_name=?, industry_class=?, tiv_usd=?, broker_name=?, broker_email=?, broker_phone=?, policy_start_date=? WHERE id=?",
       args: [
         extraction.business_name ?? "", extraction.industry_class ?? "",
         extraction.total_insured_value ?? null, sub.broker_name || extraction.broker_name || "",
-        sub.broker_email || extraction.broker_email || "", extraction.broker_phone ?? "", submissionId,
+        sub.broker_email || extraction.broker_email || "", extraction.broker_phone ?? "",
+        extraction.policy_start_date ?? null, submissionId,
       ],
     });
     await audit(submissionId, "agent", "extraction", "Extraction Agent", "extraction.completed", {

@@ -22,7 +22,7 @@ async function main() {
   console.log(r1.status === 401 ? "✓ no-auth blocked (401)" : `✗ no-auth got ${r1.status}`);
 
   // assistant cannot decide → 403
-  const subs = await (await fetch(`${BASE}/api/submissions?status=ready`, { headers: { authorization: `Bearer ${uw}` } })).json();
+  const subs = await (await fetch(`${BASE}/api/submissions?status=READY_FOR_UNDERWRITING`, { headers: { authorization: `Bearer ${uw}` } })).json();
   const target = subs.submissions.find((s: any) => s.stage === "human_review");
   if (!target) {
     console.log("! no ready submission; seeding one is needed first");
@@ -100,7 +100,7 @@ async function main() {
   console.log(r6.status === 200 ? `✓ policy sync → ${d6.external_ref}` : `✗ sync failed ${r6.status}`);
 
   // sync before decision → 409 (re-fetch list AFTER the decision)
-  const fresh = await (await fetch(`${BASE}/api/submissions?status=ready`, { headers: { authorization: `Bearer ${uw}` } })).json();
+  const fresh = await (await fetch(`${BASE}/api/submissions?status=READY_FOR_UNDERWRITING`, { headers: { authorization: `Bearer ${uw}` } })).json();
   const pending = fresh.submissions.find((s: any) => s.stage === "human_review");
   if (pending) {
     const r7 = await fetch(`${BASE}/api/submissions/${pending.id}/sync-policy`, {

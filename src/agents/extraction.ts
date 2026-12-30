@@ -15,7 +15,11 @@ const SYSTEM = `You are the Intake & Extraction Agent for Tarnfield Commercial I
 ${UNTRUSTED_DATA_RULE}
 
 EXTRACTION RULES:
-- Extract ONLY information actually present in the provided materials. If a value is not present, use null (never guess, never infer).
+- Extract ONLY information actually present in the provided materials. If a value is not present, use null (never guess, never infer, never estimate).
+- CRITICAL numeric fields — be precise and complete:
+  • "Total Insured Value (all locations)" ALWAYS appears in section 4 of the application form — extract it into total_insured_value and tiv_on_application exactly as printed, even when no SOV is attached.
+  • year_built and construction_type: extract ONLY if the documents state them. If a field is blank/unknown in the SOV, it MUST be null — do not estimate from building descriptions.
+  • Broker name: brokers almost always sign the covering email — extract the signature name and email.
 - For every location and claim include source_ref like "application.pdf p.2 §Section 4" or "SOV.xlsx!Locations!C7".
 - Numbers: strip currency symbols/commas, use plain numbers in USD.
 - Dates: use YYYY-MM-DD when unambiguous, else give the raw string.

@@ -74,6 +74,7 @@ async function doInit() {
       computed_tiv_cents INTEGER,
       value_verified INTEGER,
       required_authority TEXT,           -- standard | senior | cuo (deterministic)
+      policy_start_date TEXT,
       assigned_underwriter_id TEXT,
       decision TEXT,                     -- quote | decline | refer
       decision_rationale TEXT,
@@ -232,6 +233,7 @@ async function doInit() {
     "value_verified INTEGER",
     "required_authority TEXT",
     "decision_snapshot TEXT",
+    "policy_start_date TEXT",
   ]) {
     const table = col.startsWith("authority") ? "users" : "submissions";
     try {

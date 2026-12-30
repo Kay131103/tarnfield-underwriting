@@ -29,6 +29,9 @@ interface Sub {
   stage: string;
   completeness: string;
   tiv_usd: number | null;
+  value_verified: number | null;
+  required_authority: string | null;
+  policy_start_date: string | null;
   industry_class: string;
   decision: string | null;
   recommended_action: string | null;
@@ -38,23 +41,21 @@ interface Sub {
 }
 
 const STATUS_BADGE: Record<string, string> = {
-  new: "bg-slate-200 text-slate-700",
-  processing: "bg-blue-100 text-blue-800",
-  needs_info: "bg-amber-100 text-amber-800",
-  ready: "bg-emerald-100 text-emerald-800",
-  decided: "bg-violet-100 text-violet-800",
-  error: "bg-red-100 text-red-700",
+  RECEIVED: "bg-slate-200 text-slate-700",
+  PROCESSING: "bg-blue-100 text-blue-800",
+  PROCESSING_FAILED: "bg-red-100 text-red-700",
+  NEEDS_ASSISTANT_REVIEW: "bg-amber-100 text-amber-800",
+  AWAITING_BROKER_APPROVAL: "bg-amber-100 text-amber-800",
+  AWAITING_BROKER_RESPONSE: "bg-orange-100 text-orange-800",
+  REPROCESSING: "bg-blue-100 text-blue-800",
+  READY_FOR_UNDERWRITING: "bg-emerald-100 text-emerald-800",
+  IN_UNDERWRITER_REVIEW: "bg-sky-100 text-sky-800",
+  REFERRED: "bg-violet-100 text-violet-800",
+  QUOTE_APPROVED: "bg-emerald-200 text-emerald-900",
+  DECLINED: "bg-rose-100 text-rose-800",
 };
 
-const STAGE_LABEL: Record<string, string> = {
-  intake: "Intake",
-  extraction: "Extraction",
-  validation: "Validation",
-  appetite: "Appetite",
-  recommendation: "Recommendation",
-  human_review: "Ready for review",
-  done: "Done",
-};
+
 
 export default function Dashboard({
   token,
@@ -68,7 +69,8 @@ export default function Dashboard({
   const [subs, setSubs] = useState<Sub[]>([]);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  const [attention, setAttention] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState("oldest");
   const [busy, setBusy] = useState("");
   const [progress, setProgress] = useState("");
 
@@ -76,10 +78,11 @@ export default function Dashboard({
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (status) params.set("status", status);
-    if (attention) params.set("attention", "true");
+    if (filter) params.set("filter", filter);
+    params.set("sort", sort);
     const d = await api(token, "/api/submissions?" + params.toString());
     setSubs(d.submissions);
-  }, [token, q, status, attention]);
+  }, [token, q, status, filter, sort]);
 
   useEffect(() => {
     load();
@@ -143,9 +146,32 @@ export default function Dashboard({
             </option>
           ))}
         </select>
+        <select
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        >
+          <option value="">All work</option>
+          <option value="incomplete">Incomplete submissions</option>
+          <option value="awaiting_broker">Awaiting broker response</option>
+          <option value="ready_for_underwriting">Ready for underwriting</option>
+          <option value="appetite_exception">Appetite exceptions</option>
+          <option value="senior_review">Senior underwriting review</option>
+          <option value="cuo_review">CUO review</option>
+          <option value="approaching_start">Approaching policy start date</option>
+          <option value="sla_at_risk">Same-day SLA at risk</option>
+        </select>
+        <select
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+        >
+          <option value="oldest">Oldest first</option>
+          <option value="newest">Newest first</option>
+          <option value="policy_start">Policy start date</option>
+          <option value="broker">Broker A–Z</option>
+        </select>
         <label className="flex items-center gap-1.5 text-sm text-slate-600">
-          <input type="checkbox" checked={attention} onChange={(e) => setAttention(e.target.checked)} />
-          Needs attention
         </label>
         {isAssistant && (
           <button
@@ -166,10 +192,10 @@ export default function Dashboard({
               <th className="px-3 py-2">Ref</th>
               <th className="px-3 py-2">Business</th>
               <th className="px-3 py-2">Broker</th>
-              <th className="px-3 py-2">Coverage</th>
+              <th className="px-3 py-2">Start date</th>
               <th className="px-3 py-2">TIV</th>
+              <th className="px-3 py-2">Authority</th>
               <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Stage</th>
               <th className="px-3 py-2">AI action</th>
               <th className="px-3 py-2">Decision</th>
               <th className="px-3 py-2">Waiting</th>
@@ -191,14 +217,23 @@ export default function Dashboard({
                   {s.industry_class && <span className="ml-1 text-xs text-slate-400">{s.industry_class}</span>}
                 </td>
                 <td className="px-3 py-2 text-slate-500">{s.broker_name}</td>
-                <td className="px-3 py-2 text-xs text-slate-500">P&G+BI</td>
-                <td className="px-3 py-2">{usd(s.tiv_usd)}</td>
+                <td className="px-3 py-2 text-xs text-slate-500">{s.policy_start_date ?? "—"}</td>
+                <td className="px-3 py-2">
+                  {usd(s.tiv_usd)}
+                  {s.value_verified === 1 && <span className="ml-1 text-[10px] text-emerald-600">✓</span>}
+                </td>
+                <td className="px-3 py-2">
+                  {s.required_authority && (
+                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                      { standard: "bg-slate-100 text-slate-600", senior: "bg-amber-100 text-amber-800", cuo: "bg-violet-100 text-violet-800" }[s.required_authority]
+                    }`}>{s.required_authority}</span>
+                  )}
+                </td>
                 <td className="px-3 py-2">
                   <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STATUS_BADGE[s.status] ?? "bg-slate-100"}`}>
-                    {s.status}
+                    {s.status.replaceAll("_", " ").toLowerCase()}
                   </span>
                 </td>
-                <td className="px-3 py-2 text-xs text-slate-500">{STAGE_LABEL[s.stage] ?? s.stage}</td>
                 <td className="px-3 py-2">
                   {s.recommended_action && (
                     <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-800">

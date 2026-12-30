@@ -23,19 +23,32 @@ export async function GET(req: Request) {
     eq("status", "status");
     eq("broker_email", "broker");
     if (sp.get("decision_ready") === "true") {
-      conditions.push("stage = 'human_review' AND status = 'ready'");
+      conditions.push("stage = 'human_review' AND status = 'READY_FOR_UNDERWRITING'");
     }
-    if (sp.get("attention") === "true") {
-      conditions.push("(status IN ('needs_info','error') OR (stage = 'human_review' AND status = 'ready' AND decided_by IS NULL))");
+    const filter = sp.get("filter");
+    if (filter === "incomplete") conditions.push("(completeness = 'incomplete' OR status IN ('NEEDS_ASSISTANT_REVIEW','AWAITING_BROKER_APPROVAL'))");
+    if (filter === "awaiting_broker") conditions.push("status = 'AWAITING_BROKER_RESPONSE'");
+    if (filter === "ready_for_underwriting") conditions.push("status = 'READY_FOR_UNDERWRITING'");
+    if (filter === "appetite_exception") conditions.push("recommended_action = 'refer'");
+    if (filter === "senior_review") conditions.push("required_authority = 'senior' AND decided_by IS NULL");
+    if (filter === "cuo_review") conditions.push("required_authority = 'cuo' AND decided_by IS NULL");
+    if (filter === "approaching_start") {
+      conditions.push(`policy_start_date IS NOT NULL AND policy_start_date != '' AND julianday(replace(policy_start_date,'T',' ')) - julianday('now') <= 10`);
+    }
+    if (filter === "sla_at_risk") {
+      conditions.push("decided_by IS NULL AND ((julianday('now') - received_at/86400000.0) >= 0.4 OR policy_start_date IS NOT NULL AND julianday(replace(policy_start_date,'T',' ')) - julianday('now') <= 1)");
     }
     if (sp.get("q")) {
       conditions.push("(business_name LIKE ? OR broker_name LIKE ? OR ref LIKE ? OR email_subject LIKE ?)");
       const q = `%${sp.get("q")}%`;
       args.push(q, q, q, q);
     }
-    let sql = "SELECT id, ref, received_at, broker_name, broker_email, business_name, status, stage, completeness, tiv_usd, industry_class, assigned_underwriter_id, decision, recommended_action, decided_at, is_duplicate_of, process_started_at FROM submissions";
-    if (conditions.length) sql += " WHERE " + conditions.join(" AND ");
-    sql += " ORDER BY received_at DESC";
+    let sql = "SELECT id, ref, received_at, broker_name, broker_email, business_name, status, stage, completeness, tiv_usd, value_verified, required_authority, policy_start_date, industry_class, assigned_underwriter_id, decision, recommended_action, decided_at, is_duplicate_of, process_started_at FROM submissions";    if (conditions.length) sql += " WHERE " + conditions.join(" AND ");
+    const sort = sp.get("sort");
+    sql += sort === "newest" ? " ORDER BY received_at DESC"
+      : sort === "policy_start" ? " ORDER BY policy_start_date ASC, received_at ASC"
+      : sort === "broker" ? " ORDER BY broker_name COLLATE NOCASE ASC, received_at ASC"
+      : " ORDER BY received_at ASC"; // client default: oldest first
     const res = await db().execute({ sql, args });
     const rows = res.rows as any[];
     // time awaiting action

@@ -75,8 +75,8 @@ export async function llmText(opts: {
     } catch (e) {
       lastErr = e;
       const err = classify(e);
-      if (!err.retryable || attempt === 3) throw err;
-      await sleep(4000 * attempt);
+      if (!err.retryable || attempt === 5) throw err;
+      await sleep(8000 * attempt); // model-demand spikes can last ~30s+
     }
   }
   throw classify(lastErr);
@@ -116,7 +116,7 @@ export async function llmStructured<T extends z.ZodTypeAny>(opts: {
     } catch (e) {
       lastErr = e;
       const err = classify(e);
-      if (!err.retryable || attempt === 3) throw err;
+      if (!err.retryable || attempt === 5) throw err;
       await sleep(4000 * attempt);
     }
   }

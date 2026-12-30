@@ -43,12 +43,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const sub = await db().execute({ sql: "SELECT * FROM submissions WHERE id = ?", args: [id] });
     const row = sub.rows[0] as any;
     if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    if (row.decided_by) {
+    // Decisions are final — EXCEPT a REFERRED submission may receive a follow-up
+    // decision from a higher-authority reviewer (the original referral and its
+    // rationale remain preserved in the audit trail).
+    if (row.decided_by && row.status !== "REFERRED") {
       return NextResponse.json(
         { error: `Submission already decided by ${row.decided_by}. Decisions are final; contact compliance for corrections.` },
         { status: 409 },
       );
     }
+    const followUpFromReferral = row.status === "REFERRED" && !!row.decided_by;
     if (row.stage === "intake" || row.stage === "extraction") {
       return NextResponse.json({ error: "Pipeline has not prepared this submission yet." }, { status: 409 });
     }
@@ -130,7 +134,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       args: [action, String(rationale).trim(), JSON.stringify(snapshot), `${user.name} (${user.role}, ${userAuthority})`, Date.now(), user.id, to, id],
     });
 
-    await auditHuman(user, id, "decision.made", {
+    await auditHuman(user, id, followUpFromReferral ? "decision.followup_from_referral" : "decision.made", {
       action,
       rationale: String(rationale).trim(),
       required_authority: required,
@@ -138,6 +142,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       accepted_recommendation: !override,
       override,
       ai_recommended_action: recAction,
+      prior_referral_by: followUpFromReferral ? row.decided_by : undefined,
+      prior_referral_rationale: followUpFromReferral ? row.decision_rationale : undefined,
       snapshot,
     });
 

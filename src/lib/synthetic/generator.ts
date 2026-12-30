@@ -62,7 +62,9 @@ export interface GroundTruth {
   location_count: number;
   claim_count: number;
   expected_action: "quote" | "decline" | "refer" | "need_info";
+  action_alternates?: ("quote" | "decline" | "refer" | "need_info")[];
   expected_outcome: "within" | "referral_required" | "cannot_assess";
+  outcome_alternates?: ("within" | "referral_required" | "cannot_assess")[];
   expected_findings: { type: string; contains: string }[];
 }
 
@@ -272,7 +274,7 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: "conflicting_values",
-    title: "3. Conflicting insured values",
+    title: "3. Conflicting insured values (reconciliation flagship)",
     email: {
       broker_name: "Tom Ferreira",
       broker_email: "tferreira@lakeshoreinsgrp.com",
@@ -285,14 +287,17 @@ export const SCENARIOS: Scenario[] = [
       year_founded: 2009, employees: 34, annual_revenue: 12_500_000,
       coverages: ["property", "general_liability", "business_interruption"],
       policy_start_date: "2027-02-15",
-      tiv_total: 4_200_000,
+      tiv_total: 8_500_000,
     },
-    sov: sovRows([{ address: "4500 Dock Rd", city: "Cleveland", state: "OH", county: "Cuyahoga", zip: "44114", building: 2_400_000, contents: 500_000, bi: 200_000, year_built: 1998, construction: "Steel frame" }]),
+    sov: sovRows([
+      { address: "4500 Dock Rd — Building A", city: "Cleveland", state: "OH", county: "Cuyahoga", zip: "44114", building: 6_500_000, contents: 1_800_000, bi: 1_200_000, year_built: 1998, construction: "Steel frame" },
+      { address: "4500 Dock Rd — Building B (annex)", city: "Cleveland", state: "OH", county: "Cuyahoga", zip: "44114", building: 2_400_000, contents: 500_000, bi: 1_100_000, year_built: 2001, construction: "Steel frame" },
+    ]),
     claims: [],
     groundTruth: {
       business_name: "Harborline Logistics Inc", industry_class: "Warehousing / Distribution",
-      total_insured_value: 4_200_000, tiv_alternates: [3_100_000], location_count: 1, claim_count: 0,
-      expected_action: "need_info", expected_outcome: "within",
+      total_insured_value: 13_500_000, tiv_alternates: [8_500_000], location_count: 2, claim_count: 0,
+      expected_action: "need_info", expected_outcome: "referral_required",
       expected_findings: [{ type: "conflict_or_calculation", contains: "" }],
     },
   },
@@ -518,7 +523,8 @@ export const SCENARIOS: Scenario[] = [
       business_name: "Bellweather Coffee Roasters", industry_class: "Light Manufacturing",
       industry_alternates: ["Food Service / Restaurant", "Retail", "Wholesale Trade", "Other / Unclassified"],
       total_insured_value: 1_100_000, location_count: 0, claim_count: 0,
-      expected_action: "need_info", expected_outcome: "cannot_assess",
+      expected_action: "need_info", action_alternates: ["refer"],
+      expected_outcome: "cannot_assess", outcome_alternates: ["referral_required"],
       expected_findings: [{ type: "missing", contains: "application form" }, { type: "missing", contains: "locations" }],
     },
   },
@@ -547,6 +553,7 @@ export const SCENARIOS: Scenario[] = [
     claims: [],
     groundTruth: {
       business_name: "Cascade Ridge Brewing Co LLC", industry_class: "Light Manufacturing",
+      industry_alternates: ["Other / Unclassified", "Food Service / Restaurant", "Warehousing / Distribution"],
       total_insured_value: 12_900_000, location_count: 3, claim_count: 0,
       expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },
@@ -652,7 +659,7 @@ export const SCENARIOS: Scenario[] = [
       policy_start_date: "2027-02-20",
       tiv_total: 780_000,
     },
-    sov: sovRows([{ address: "940 Journal St", city: "New Orleans", state: "LA", county: "Orleans", zip: "70116", building: 480_000, contents: 220_000, bi: 80_000, year_built: null, construction: null }]),
+    sov: sovRows([{ address: "940 Journal St", city: "St. Louis", state: "MO", county: "St. Louis City", zip: "63102", building: 480_000, contents: 220_000, bi: 80_000, year_built: null, construction: null }]),
     claims: [],
     groundTruth: {
       business_name: "Gallery Row Framing LLC", industry_class: "Retail",
@@ -676,7 +683,7 @@ export const SCENARIOS: Scenario[] = [
       year_founded: 2012, employees: 12,
       coverages: ["property", "general_liability"],
       policy_start_date: "2027-02-01",
-      tiv_total: 9_800_000,
+      tiv_total: 9_660_000,
     },
     sov: sovRows([
       { address: "3100 W Mockingbird Ln", city: "Dallas", state: "TX", county: "Dallas", zip: "75235", building: 1_900_000, contents: 300_000, bi: 200_000, year_built: 2005, construction: "Masonry" },

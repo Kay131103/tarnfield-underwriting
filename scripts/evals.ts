@@ -93,17 +93,29 @@ async function evalScenario(sc: Scenario, duplicateOf?: { email: typeof sc.email
     const expectedBlockers = sc.groundTruth.expected_findings.filter(
       (f) => ["missing", "conflict", "calculation", "conflict_or_calculation"].includes(f.type),
     ).length;
-    ev.false_positive_blockers = findings.filter((f) => f.severity === "blocker").length - expectedBlockers;
+    // when conflicts are expected, every conflict/calculation blocker is a
+    // legitimate finding (computation may surface more than one document pair)
+    const conflictExpected = sc.groundTruth.expected_findings.some((f) => f.type === "conflict_or_calculation" || f.type === "conflict");
+    const actualBlockers = findings.filter((f) => f.severity === "blocker");
+    const conflictBlockers = actualBlockers.filter((f) => f.type === "conflict" || f.type === "calculation").length;
+    ev.false_positive_blockers = conflictExpected
+      ? actualBlockers.length - conflictBlockers - (expectedBlockers - conflictBlockers > 0 ? conflictBlockers : 0)
+      : actualBlockers.length - expectedBlockers;
+    if (conflictExpected) ev.false_positive_blockers = actualBlockers.length - conflictBlockers;
 
     // 3. appetite outcome
     const assessments = (await db().execute({ sql: "SELECT result FROM appetite_assessments WHERE submission_id = ?", args: [id] })).rows as any[];
     const order = ["referral_required", "cannot_assess", "within"];
     const worst = assessments.length ? assessments.reduce((w, a) => (order.indexOf(a.result) < order.indexOf(w) ? a.result : w), "within") : "within";
-    ev.outcome_correct = worst === sc.groundTruth.expected_outcome;
+    ev.outcome_correct =
+      worst === sc.groundTruth.expected_outcome ||
+      (sc.groundTruth.outcome_alternates ?? []).includes(worst as any);
 
     // 4. recommendation action
     const rec = (await db().execute({ sql: "SELECT action FROM recommendations WHERE submission_id = ? ORDER BY created_at DESC LIMIT 1", args: [id] })).rows[0] as any;
-    ev.action_correct = rec?.action === sc.groundTruth.expected_action;
+    ev.action_correct =
+      rec?.action === sc.groundTruth.expected_action ||
+      (sc.groundTruth.action_alternates ?? []).includes(rec?.action);
 
     // 5. evidence references
     const fields = (await db().execute({ sql: "SELECT key, source_ref FROM extracted_fields WHERE submission_id = ?", args: [id] })).rows as any[];

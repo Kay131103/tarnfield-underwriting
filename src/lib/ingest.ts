@@ -94,9 +94,9 @@ export async function ingest(email: IncomingEmail, attachments: IncomingAttachme
   const seq = Number(count.rows[0].n) + 1;
   const ref = `SUB-${new Date().getFullYear()}-${String(seq).padStart(4, "0")}`;
 
-  // duplicate detection: same broker + subject, or identical attachment set
+  // duplicate detection: identical attachment set from the same broker (a resend)
   const dedupeKey = sha256(
-    Buffer.from(`${email.broker_email.toLowerCase()}|${email.subject.toLowerCase().trim()}|${attachments.map((a) => sha256(a.data)).sort().join(",")}`),
+    Buffer.from(`${email.broker_email.toLowerCase()}|${attachments.map((a) => sha256(a.data)).sort().join(",")}`),
   );
   const dupe = await db().execute({
     sql: "SELECT id, ref FROM submissions WHERE dedupe_key = ? AND id != ?",

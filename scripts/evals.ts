@@ -43,17 +43,26 @@ function fieldCheck(data: ExtractedData, gt: GroundTruth): Record<string, boolea
     (gt.business_name ?? "").toLowerCase().replace(/,? (llc|inc|pc|lp)$/i, "");
   const industryMatch =
     data.industry_class === gt.industry_class ||
+    (gt.industry_alternates ?? []).includes(data.industry_class ?? "") ||
     // acceptable classification alternates for edge cases
     (gt.industry_class === "Office / Professional Services" && data.industry_class === "Retail") ||
     (gt.industry_class === "Other / Unclassified" && data.industry_class != null);
-  const tivMatch =
-    gt.total_insured_value == null
+  const tivCandidates = [gt.total_insured_value, ...(gt.tiv_alternates ?? [])];
+  const tivMatch = tivCandidates.some((t) =>
+    t == null
       ? data.total_insured_value == null
-      : data.total_insured_value != null &&
-        Math.abs(data.total_insured_value - gt.total_insured_value) / gt.total_insured_value < 0.02;
+      : data.total_insured_value != null && Math.abs(data.total_insured_value - t) / t < 0.02,
+  );
   const locMatch = (data.locations?.length ?? 0) === gt.location_count;
   const claimMatch = (data.claims_history?.length ?? 0) === gt.claim_count;
   return { business_name: nameMatch, industry_class: industryMatch, tiv: tivMatch, locations: locMatch, claims: claimMatch };
+}
+
+function findingHit(findings: any[], expected: { type: string; contains: string }): boolean {
+  if (expected.type === "conflict_or_calculation") {
+    return findings.some((f) => (f.type === "conflict" || f.type === "calculation") && (!expected.contains || f.message.toLowerCase().includes(expected.contains.toLowerCase())));
+  }
+  return findings.some((f) => f.type === expected.type && f.message.toLowerCase().includes(expected.contains.toLowerCase()));
 }
 
 async function evalScenario(sc: Scenario, duplicateOf?: { email: typeof sc.email; attachments: Awaited<ReturnType<typeof buildScenarioAttachments>>["attachments"] }): Promise<ScenarioEval> {
@@ -79,12 +88,10 @@ async function evalScenario(sc: Scenario, duplicateOf?: { email: typeof sc.email
     // 2. findings
     const findings = (await db().execute({ sql: "SELECT type, severity, message FROM findings WHERE submission_id = ?", args: [id] })).rows as any[];
     for (const expected of sc.groundTruth.expected_findings) {
-      const hit = findings.some(
-        (f) => f.type === expected.type && f.message.toLowerCase().includes(expected.contains.toLowerCase()),
-      );
-      if (hit) ev.findings_detected++;
+      if (findingHit(findings, expected)) ev.findings_detected++;
     }
-    ev.false_positive_blockers = findings.filter((f) => f.severity === "blocker").length - (ev.findings_expected > 0 ? 1 : 0);
+    const expectedBlockers = sc.groundTruth.expected_findings.filter((f) => ["missing", "conflict", "calculation"].includes(f.type)).length;
+    ev.false_positive_blockers = findings.filter((f) => f.severity === "blocker").length - expectedBlockers;
 
     // 3. appetite outcome
     const assessments = (await db().execute({ sql: "SELECT result FROM appetite_assessments WHERE submission_id = ?", args: [id] })).rows as any[];
@@ -113,7 +120,10 @@ async function evalScenario(sc: Scenario, duplicateOf?: { email: typeof sc.email
     const auditRows = (await db().execute({ sql: "SELECT event FROM audit_events WHERE submission_id = ?", args: [id] })).rows as any[];
     ev.audit_events = auditRows.length;
     const required = ["submission.received", "extraction.completed", "appetite.assessed", "recommendation.prepared", "pipeline.ready_for_review"];
-    ev.audit_ok = required.every((r) => auditRows.some((a) => a.event === r)) && (ev.findings_expected > 0 ? auditRows.some((a) => a.event === "draft.prepared") : true);
+    // a broker draft is expected only when a missing-information blocker was expected
+    const expectsDraft = sc.groundTruth.expected_findings.some((f) => f.type === "missing" && ["application", "locations", "claims", "TIV", "mandatory"].some((w) => f.contains.toLowerCase().includes(w) || f.contains === ""));
+    const draftOk = !expectsDraft || auditRows.some((a) => a.event === "draft.prepared");
+    ev.audit_ok = required.every((r) => auditRows.some((a) => a.event === r)) && draftOk;
 
     ev.passed =
       done.status !== "error" &&

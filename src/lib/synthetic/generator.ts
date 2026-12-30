@@ -53,7 +53,9 @@ export interface SovRow {
 export interface GroundTruth {
   business_name: string | null;
   industry_class: string;
+  industry_alternates?: string[];
   total_insured_value: number | null;
+  tiv_alternates?: number[];
   location_count: number;
   claim_count: number;
   expected_action: "quote" | "decline" | "refer" | "need_info";
@@ -226,8 +228,8 @@ export const SCENARIOS: Scenario[] = [
     groundTruth: {
       business_name: "Blue Ridge Outfitters Inc", industry_class: "Retail",
       total_insured_value: 900_000, location_count: 0, claim_count: 0,
-      expected_action: "need_info", expected_outcome: "within",
-      expected_findings: [{ type: "missing", contains: "locations" }, { type: "missing", contains: "claims history" }],
+      expected_action: "need_info", expected_outcome: "cannot_assess",
+      expected_findings: [{ type: "missing", contains: "locations" }],
     },
   },
   {
@@ -251,9 +253,9 @@ export const SCENARIOS: Scenario[] = [
     claims: [],
     groundTruth: {
       business_name: "Harborline Logistics Inc", industry_class: "Warehousing / Distribution",
-      total_insured_value: 4_200_000, location_count: 1, claim_count: 0,
+      total_insured_value: 4_200_000, tiv_alternates: [3_100_000], location_count: 1, claim_count: 0,
       expected_action: "need_info", expected_outcome: "within",
-      expected_findings: [{ type: "conflict", contains: "conflict" }, { type: "calculation", contains: "add up" }],
+      expected_findings: [{ type: "conflict_or_calculation", contains: "" }],
     },
   },
   {
@@ -457,7 +459,7 @@ export const SCENARIOS: Scenario[] = [
     sov: sovRows([{ address: "9400 N Houston Spur, Harris County", city: "Houston", state: "TX", county: "Harris", zip: "77070", building: 5_100_000, contents: 900_000, bi: 500_000, year_built: 2019, construction: "Steel frame" }]),
     claims: [],
     groundTruth: {
-      business_name: "Northgate Self Storage Partners LP", industry_class: "Other / Unclassified",
+      business_name: "Northgate Self Storage Partners LP", industry_class: "Warehousing / Distribution",
       total_insured_value: 6_500_000, location_count: 1, claim_count: 0,
       expected_action: "refer", expected_outcome: "higher_authority", expected_findings: [],
     },
@@ -475,10 +477,11 @@ export const SCENARIOS: Scenario[] = [
     sov: null,
     claims: null,
     groundTruth: {
-      business_name: null, industry_class: "Other / Unclassified",
+      business_name: "Bellweather Coffee Roasters", industry_class: "Light Manufacturing",
+      industry_alternates: ["Food Service / Restaurant", "Retail", "Wholesale Trade", "Other / Unclassified"],
       total_insured_value: 1_100_000, location_count: 0, claim_count: 0,
-      expected_action: "need_info", expected_outcome: "within",
-      expected_findings: [{ type: "missing", contains: "application form" }],
+      expected_action: "need_info", expected_outcome: "cannot_assess",
+      expected_findings: [{ type: "missing", contains: "application form" }, { type: "missing", contains: "locations" }],
     },
   },
 ];

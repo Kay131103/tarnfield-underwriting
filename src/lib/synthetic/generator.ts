@@ -67,6 +67,12 @@ export interface GroundTruth {
 
 async function buildApplicationPdf(app: ApplicationData, sov: SovRow[] | null, claims: ClaimRecord[] | null): Promise<Buffer> {
   const doc = await PDFDocument.create();
+  // deterministic metadata → byte-identical PDFs across regenerations
+  const fixed = new Date(Date.UTC(2026, 0, 1));
+  doc.setCreationDate(fixed);
+  doc.setModificationDate(fixed);
+  doc.setProducer("tarnfield-synthetic");
+  doc.setCreator("tarnfield-synthetic");
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   let page = doc.addPage([612, 792]);

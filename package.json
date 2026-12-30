@@ -9,7 +9,7 @@
     "start": "next start",
     "test": "vitest run",
     "evals": "tsx scripts/evals.ts",
-    "seed": "tsx scripts/seedDemo.ts"
+    "seed": "tsx scripts/seedDemo.ts", "smoke": "tsx scripts/testEnforcement.ts", "pipeline": "tsx scripts/testPipeline.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^2.0.0",
@@ -36,3 +36,4 @@
     "magic-string": "0.30.21"
   }
 }
+

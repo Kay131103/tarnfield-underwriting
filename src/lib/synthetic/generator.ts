@@ -187,11 +187,11 @@ const sovRows = (over: Partial<SovRow>[]): SovRow[] =>
     state: o.state ?? "TX",
     county: o.county ?? "Travis",
     zip: o.zip ?? "78701",
-    building: o.building ?? 1_200_000,
-    contents: o.contents ?? 300_000,
-    bi: o.bi ?? 200_000,
-    year_built: o.year_built ?? 2008,
-    construction: o.construction ?? "Masonry non-combustible",
+    building: "building" in o ? o.building! : 1_200_000,
+    contents: "contents" in o ? o.contents! : 300_000,
+    bi: "bi" in o ? o.bi! : 200_000,
+    year_built: "year_built" in o ? o.year_built! : 2008,
+    construction: "construction" in o ? o.construction! : "Masonry non-combustible",
   }));
 
 const claimsRows = (c: ClaimRecord[]): Record<string, any>[] =>
@@ -503,6 +503,7 @@ export const SCENARIOS: Scenario[] = [
     claims: [],
     groundTruth: {
       business_name: "Northgate Self Storage Partners LP", industry_class: "Warehousing / Distribution",
+      industry_alternates: ["Other / Unclassified", "Retail"],
       total_insured_value: 6_500_000, location_count: 1, claim_count: 0,
       expected_action: "refer", expected_outcome: "referral_required", expected_findings: [],
     },

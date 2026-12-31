@@ -5,3 +5,6 @@ data/
 *.tsbuildinfo
 next-env.d.ts
 eval-results.json
+
+.vercel
+.env*

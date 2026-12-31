@@ -9,20 +9,19 @@ import { api, TOKEN_KEY } from "@/lib/client";
 import type { UserRow } from "@/lib/auth";
 
 function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
-  const [email, setEmail] = useState("underwriter@tarnfield.com");
-  const [password, setPassword] = useState("tarnfield");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const doLogin = async (em: string, pw: string) => {
     setBusy(true);
     setError("");
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: em, password: pw }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Login failed");
@@ -33,6 +32,13 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const demoLogin = (em: string) => doLogin(em, "tarnfield");
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    doLogin(email, password);
   };
 
   return (
@@ -63,11 +69,33 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
             {busy ? "..." : "Sign in"}
           </button>
         </form>
-        <div className="mt-6 rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500">
-          <p className="font-semibold text-slate-600">Demo accounts (password: tarnfield)</p>
-          <p>assistant@tarnfield.com — underwriting assistant</p>
-          <p>underwriter@tarnfield.com — underwriter</p>
-          <p>compliance@tarnfield.com — compliance</p>
+        <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <p className="text-[11px] font-semibold text-amber-900">
+            Demo accounts — shown for demonstration purposes only. One click to sign in.
+          </p>
+          <div className="mt-2 grid gap-1.5">
+            {[
+              ["assistant@tarnfield.com", "Priya Nair · Underwriting Assistant"],
+              ["underwriter@tarnfield.com", "Mark Ellison · Underwriter (≤$10M)"],
+              ["senior@tarnfield.com", "Dana Whitfield · Senior Underwriter (≤$50M)"],
+              ["cuo@tarnfield.com", "Alan Tarnfield · Chief Underwriting Officer"],
+              ["compliance@tarnfield.com", "Compliance / Audit"],
+            ].map(([email, label]) => (
+              <button
+                key={email}
+                type="button"
+                onClick={() => demoLogin(email)}
+                disabled={busy}
+                className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs hover:border-blue-500 hover:bg-blue-50 disabled:opacity-50"
+              >
+                <span className="font-medium text-slate-700">{label}</span>
+                <span className="text-slate-400">{email.split("@")[0]}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[10px] text-amber-700">
+            Password for all demo accounts: tarnfield. In production these would be SSO identities.
+          </p>
         </div>
       </div>
     </div>

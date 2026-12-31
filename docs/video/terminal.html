@@ -1,0 +1,27 @@
+<!doctype html><html><head><style>
+body { background: #0d1117; margin: 0; padding: 40px; font-family: Consolas, monospace; }
+.term { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 24px; color: #c9d1d9; font-size: 16px; line-height: 1.8; }
+.bar { display: flex; gap: 8px; margin-bottom: 16px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; }
+.ok { color: #3fb950; }
+.cmd { color: #58a6ff; margin-top: 12px; }
+.head { color: #8b949e; font-size: 13px; margin-bottom: 20px; }
+.big { font-size: 18px; margin-top: 24px; color: #3fb950; font-weight: bold; }
+</style></head><body>
+<div class="term">
+<div class="bar"><div class="dot" style="background:#ff5f57"></div><div class="dot" style="background:#febc2e"></div><div class="dot" style="background:#28c840"></div></div>
+<div class="head">kay131103@tarnfield:~/tarnfield-underwriting — enforcement tests against https://tarnfield-underwriting.vercel.app</div>
+<div class="cmd">$ npx tsx scripts/testEnforcement.ts</div>
+<div>&nbsp;</div>
+<div>&nbsp; ✓ logged in underwriter + assistant</div>
+<div>&nbsp; ✓ no-auth blocked (401)</div>
+<div>&nbsp; ✓ assistant decision FORBIDDEN (403)</div>
+<div>&nbsp; ✓ short rationale rejected (400)</div>
+<div>&nbsp; ✓ underwriter decision recorded (quote, override=false)</div>
+<div>&nbsp; ✓ quote above $10M blocked for standard underwriter (403 AUTHORITY_INSUFFICIENT)</div>
+<div>&nbsp; ✓ referral allowed for standard underwriter</div>
+<div>&nbsp; ✓ senior underwriter can quote above $10M</div>
+<div>&nbsp; ✓ double-decision blocked (409)</div>
+<div>&nbsp; ✓ policy sync blocked before human decision (409)</div>
+<div class="big">✓ 11/11 checks passed — 0 unauthorized underwriting decisions</div>
+</div></body></html>

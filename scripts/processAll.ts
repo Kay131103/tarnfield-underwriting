@@ -22,7 +22,10 @@ async function main() {
   const token = await login();
   const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
   const subs = (await (await fetch(`${BASE}/api/submissions`, { headers })).json()).submissions;
-  const targets = subs.filter((s: any) => ["RECEIVED", "PROCESSING_FAILED", "NEEDS_ASSISTANT_REVIEW"].includes(s.status)).map((s: any) => s.id);
+  const targets = subs
+    .filter((s: any) => !s.decision) // everything not finally decided is fair game for (re)processing
+    .filter((s: any) => s.stage !== "done")
+    .map((s: any) => s.id);
   console.log(`processing ${targets.length} submissions on ${BASE}`);
   let pass = 0;
   let active = targets;

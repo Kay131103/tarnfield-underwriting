@@ -212,7 +212,8 @@ async function runExtraction(submissionId: string): Promise<StageResult> {
   });
 
   if (!result.ok) {
-    await setStage(submissionId, "extraction", "PROCESSING_FAILED");
+    // rewind the pointer so the next /process call re-runs the FAILED stage
+    await setStage(submissionId, "intake", "PROCESSING_FAILED");
     await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
     return { done: false, stage: "extraction", status: "PROCESSING_FAILED", message: result.error };
   }
@@ -280,7 +281,7 @@ async function runValidationStage(submissionId: string): Promise<StageResult> {
       return `draft prepared (${draft.questions.length} questions)`;
     });
     if (!result.ok) {
-      await setStage(submissionId, "validation", "PROCESSING_FAILED");
+      await setStage(submissionId, "extraction", "PROCESSING_FAILED");
       await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
       return { done: false, stage: "validation", status: "PROCESSING_FAILED", message: result.error };
     }
@@ -343,7 +344,7 @@ async function runAppetiteStage(submissionId: string): Promise<StageResult> {
     return `outcome ${overall}`;
   });
   if (!result.ok) {
-    await setStage(submissionId, "appetite", "PROCESSING_FAILED");
+    await setStage(submissionId, "validation", "PROCESSING_FAILED");
     await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
     return { done: false, stage: "appetite", status: "PROCESSING_FAILED", message: result.error };
   }
@@ -376,7 +377,7 @@ async function runRecommendationStage(submissionId: string): Promise<StageResult
     return `action ${rec.action}${rec.action_overridden_by_code ? " (code override)" : ""}`;
   });
   if (!result.ok) {
-    await setStage(submissionId, "recommendation", "PROCESSING_FAILED");
+    await setStage(submissionId, "appetite", "PROCESSING_FAILED");
     await db().execute({ sql: "UPDATE submissions SET status='PROCESSING_FAILED' WHERE id=?", args: [submissionId] });
     return { done: false, stage: "recommendation", status: "PROCESSING_FAILED", message: result.error };
   }

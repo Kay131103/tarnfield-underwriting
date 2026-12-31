@@ -69,34 +69,6 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
             {busy ? "..." : "Sign in"}
           </button>
         </form>
-        <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-3">
-          <p className="text-[11px] font-semibold text-amber-900">
-            Demo accounts — shown for demonstration purposes only. One click to sign in.
-          </p>
-          <div className="mt-2 grid gap-1.5">
-            {[
-              "assistant@tarnfield.com",
-              "underwriter@tarnfield.com",
-              "senior@tarnfield.com",
-              "cuo@tarnfield.com",
-              "compliance@tarnfield.com",
-            ].map((email) => (
-              <button
-                key={email}
-                type="button"
-                onClick={() => demoLogin(email)}
-                disabled={busy}
-                className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs hover:border-blue-500 hover:bg-blue-50 disabled:opacity-50"
-              >
-                <span className="font-medium text-slate-700">{email}</span>
-                <span className="text-slate-400">sign in →</span>
-              </button>
-            ))}
-          </div>
-          <p className="mt-2 text-[10px] text-amber-700">
-            Password for all demo accounts: tarnfield. In production these would be SSO identities.
-          </p>
-        </div>
       </div>
     </div>
   );

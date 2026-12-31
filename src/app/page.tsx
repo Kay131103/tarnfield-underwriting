@@ -75,12 +75,12 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
           </p>
           <div className="mt-2 grid gap-1.5">
             {[
-              ["assistant@tarnfield.com", "Priya Nair · Underwriting Assistant"],
-              ["underwriter@tarnfield.com", "Mark Ellison · Underwriter (≤$10M)"],
-              ["senior@tarnfield.com", "Dana Whitfield · Senior Underwriter (≤$50M)"],
-              ["cuo@tarnfield.com", "Alan Tarnfield · Chief Underwriting Officer"],
-              ["compliance@tarnfield.com", "Compliance / Audit"],
-            ].map(([email, label]) => (
+              "assistant@tarnfield.com",
+              "underwriter@tarnfield.com",
+              "senior@tarnfield.com",
+              "cuo@tarnfield.com",
+              "compliance@tarnfield.com",
+            ].map((email) => (
               <button
                 key={email}
                 type="button"
@@ -88,8 +88,8 @@ function Login({ onAuthed }: { onAuthed: (token: string) => void }) {
                 disabled={busy}
                 className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs hover:border-blue-500 hover:bg-blue-50 disabled:opacity-50"
               >
-                <span className="font-medium text-slate-700">{label}</span>
-                <span className="text-slate-400">{email.split("@")[0]}</span>
+                <span className="font-medium text-slate-700">{email}</span>
+                <span className="text-slate-400">sign in →</span>
               </button>
             ))}
           </div>

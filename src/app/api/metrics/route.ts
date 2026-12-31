@@ -12,6 +12,14 @@ export async function GET(req: Request) {
     await initDb();
     const subs = (await db().execute("SELECT * FROM submissions")).rows as any[];
     const runs = (await db().execute("SELECT * FROM agent_runs")).rows as any[];
+    const completedRuns = runs.filter((r) => r.finished_at);
+    // per-submission pipeline time = sum of agent step durations (wall clock includes
+    // pauses between steps, so we sum the steps instead)
+    const perSubmission = new Map<string, number>();
+    for (const r of completedRuns) {
+      const cur = perSubmission.get(r.submission_id) ?? 0;
+      perSubmission.set(r.submission_id, cur + (r.finished_at - r.started_at) / 1000);
+    }
     const fields = (await db().execute("SELECT * FROM extracted_fields WHERE original_value_json IS NOT NULL")).rows as any[];
     const recs = (await db().execute("SELECT submission_id, action FROM recommendations r WHERE created_at = (SELECT MAX(created_at) FROM recommendations WHERE submission_id = r.submission_id)")).rows as any[];
     const decided = subs.filter((s) => s.decided_by);
@@ -22,9 +30,6 @@ export async function GET(req: Request) {
     const durations = subs
       .filter((s) => s.decided_at && s.received_at)
       .map((s) => (s.decided_at - s.received_at) / 3600_000);
-    const firstResponse = subs
-      .filter((s) => s.process_finished_at && s.received_at)
-      .map((s) => (s.process_finished_at - s.received_at) / 1000);
     return NextResponse.json({
       label: "Synthetic demonstration data — not production metrics",
       submission_volume: subs.length,
@@ -37,10 +42,12 @@ export async function GET(req: Request) {
       human_correction_events: fields.length,
       agent_runs: runs.length,
       agent_failure_rate: runs.length ? runs.filter((r) => r.status === "error").length / runs.length : 0,
-      avg_agent_seconds: runs.length
-        ? runs.filter((r) => r.finished_at).reduce((s, r) => s + (r.finished_at - r.started_at), 0) / runs.filter((r) => r.finished_at).length / 1000
+      avg_agent_seconds: completedRuns.length
+        ? completedRuns.reduce((s, r) => s + (r.finished_at - r.started_at), 0) / completedRuns.length / 1000
         : 0,
-      avg_first_response_seconds: firstResponse.length ? firstResponse.reduce((a, b) => a + b, 0) / firstResponse.length : 0,
+      avg_first_response_seconds: perSubmission.size
+        ? [...perSubmission.values()].reduce((a, b) => a + b, 0) / perSubmission.size
+        : 0,
       avg_decision_hours: durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : 0,
     });
   } catch (e) {

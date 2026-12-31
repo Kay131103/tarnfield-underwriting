@@ -43,7 +43,7 @@ export default function Metrics({ token }: { token: string }) {
     ["Agent runs", String(m.agent_runs)],
     ["Agent failure rate", (m.agent_failure_rate * 100).toFixed(0) + "%"],
     ["Avg agent step time", m.avg_agent_seconds.toFixed(1) + "s"],
-    ["Avg AI processing time", m.avg_first_response_seconds.toFixed(1) + "s"],
+    ["Avg AI pipeline (sum of agent steps)", m.avg_first_response_seconds.toFixed(1) + "s"],
   ];
 
   return (
@@ -94,9 +94,9 @@ export default function Metrics({ token }: { token: string }) {
       <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500">
         <p className="font-semibold text-slate-600">Prototype vs manual process</p>
         <p>
-          Measured on the synthetic dataset: the agent pipeline prepares a submission (extraction → validation → appetite → recommendation)
-          in about {m.avg_first_response_seconds.toFixed(0)} seconds vs the client's ~3 working days for a first response. This is a
-          prototype measurement on 12 fictional submissions — it demonstrates the workflow, not a production time saving. Business
+          Measured on the synthetic dataset: the agent pipeline prepares a submission (extraction, validation, appetite, recommendation)
+          in about {m.avg_first_response_seconds.toFixed(0)} seconds of agent work vs the client's ~3 working days for a first response. This is a
+          prototype measurement on 12+ fictional submissions — it demonstrates the workflow, not a production time saving. Business
           impact projections belong to the client presentation, not these numbers.
         </p>
       </div>

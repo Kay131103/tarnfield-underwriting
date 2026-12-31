@@ -206,6 +206,10 @@ async function doInit() {
       synced_by TEXT NOT NULL,
       synced_at INTEGER NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )`,
     `CREATE TABLE IF NOT EXISTS audit_events (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
       submission_id TEXT NOT NULL,

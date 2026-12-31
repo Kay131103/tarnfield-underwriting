@@ -21,8 +21,23 @@ interface Detail {
 const TABS = ["overview", "documents", "appetite", "recommendation", "broker", "audit"] as const;
 type Tab = (typeof TABS)[number];
 
-const FIELD_LABELS: Record<string, string> = {
-  business_name: "Business name",
+/** PDF viewer with a short-lived signed ticket (iframes cannot send Authorization headers). */
+function DocViewer({ token, docId }: { token: string; docId: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let alive = true;
+    api(token, `/api/documents/${docId}/ticket`, { method: "POST" })
+      .then((d) => { if (alive) setSrc(d.url); })
+      .catch((e) => setErr(e.message));
+    return () => { alive = false; };
+  }, [token, docId]);
+  if (err) return <p className="p-6 text-xs text-red-600">{err}</p>;
+  if (!src) return <p className="p-10 text-center text-xs text-slate-400">Loading document…</p>;
+  return <iframe src={src} className="h-[560px] w-full rounded-lg border border-slate-200" title="document" />;
+}
+
+const FIELD_LABELS: Record<string, string> = {  business_name: "Business name",
   business_activities: "Business activities",
   industry_class: "Industry class",
   broker_name: "Broker name",
@@ -453,7 +468,7 @@ export default function Workspace({
             ) : docView.id === "email" ? (
               <pre className="whitespace-pre-wrap rounded-lg bg-slate-50 p-4 text-xs">{s.email_body}</pre>
             ) : docView.isPdf ? (
-              <iframe src={`/api/documents/${docView.id}`} className="h-[560px] w-full rounded-lg border border-slate-200" title="document" />
+              <DocViewer token={token} docId={docView.id} />
             ) : (
               <p className="p-6 text-xs text-slate-500">
                 Spreadsheet preview: <a className="text-blue-700 underline" href={`/api/documents/${docView.id}?download=1`}>download file</a>

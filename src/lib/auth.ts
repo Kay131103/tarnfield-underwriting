@@ -36,6 +36,39 @@ export const DEMO_USERS = [
 
 const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 
+/** Server-side secret for signing short-lived document-viewer tickets. */
+async function authSecret(): Promise<string> {
+  const res = await db().execute({ sql: "SELECT value FROM settings WHERE key = 'auth_secret'", args: [] });
+  const existing = res.rows[0] as any;
+  if (existing?.value) return existing.value;
+  const secret = randomBytes(32).toString("hex");
+  await db().execute({
+    sql: "INSERT OR IGNORE INTO settings (key, value) VALUES ('auth_secret', ?)",
+    args: [secret],
+  });
+  return secret;
+}
+
+const crypto_mod = await import("node:crypto");
+/** Ticket format: `<exp>.<userId>.<sig>` where sig = HMAC(secret, `${docId}.${userId}.${exp}`). */
+export async function createViewerTicket(docId: string, userId: string, ttlMs = 10 * 60 * 1000): Promise<string> {
+  const secret = await authSecret();
+  const exp = Date.now() + ttlMs;
+  const sig = crypto_mod.createHmac("sha256", secret).update(`${docId}.${userId}.${exp}`).digest("hex");
+  return `${exp}.${userId}.${sig}`;
+}
+
+export async function verifyViewerTicket(docId: string, ticket: string): Promise<boolean> {
+  const parts = (ticket || "").split(".");
+  if (parts.length !== 3) return false;
+  const [expStr, userId, sig] = parts;
+  const exp = Number(expStr);
+  if (!exp || exp < Date.now() || !userId || !sig) return false;
+  const secret = await authSecret();
+  const expected = crypto_mod.createHmac("sha256", secret).update(`${docId}.${userId}.${exp}`).digest("hex");
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+}
+
 export async function createSession(userId: string): Promise<string> {
   await initDb();
   const token = randomBytes(32).toString("hex");
